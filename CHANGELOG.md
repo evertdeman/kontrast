@@ -1,3 +1,9 @@
+## [1.8.1](https://github.com/evertdeman/kontrast/compare/v1.8.0...v1.8.1) (2026-12-09)
+
+### Bug Fixes
+
+* **landing:** fill the viewport on tall screens ([a1b085f](https://github.com/evertdeman/kontrast/commit/a1b085fbf8f1405fe5b5913fa2dd3f781ef6ac37))
+
 # [1.8.0](https://github.com/evertdeman/kontrast/compare/v1.7.0...v1.8.0) (2026-11-26)
 
 ### Features
