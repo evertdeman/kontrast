@@ -132,7 +132,7 @@ export function Landing({ onFiles, onSample, loading }: LandingProps) {
     >
       <SiteHeader />
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col items-center gap-10 px-4 pb-12 pt-8 sm:px-6 lg:px-10">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col items-center justify-center gap-10 px-4 pb-12 pt-8 sm:px-6 lg:px-10">
         {/* Hero */}
         <div className="flex max-w-[880px] flex-col items-center text-center">
           <h1 className="text-[clamp(2.5rem,6vw,3.75rem)] font-semibold leading-[1.02] tracking-[-0.035em] text-balance">
@@ -142,11 +142,12 @@ export function Landing({ onFiles, onSample, loading }: LandingProps) {
           </h1>
         </div>
 
-        {/* Dropzone, styled as an empty viewer */}
+        {/* Dropzone, styled as an empty viewer. It grows to fill tall screens,
+            up to a cap beyond which the page content is centred instead. */}
         <section
           aria-label="Open DICOM or NIfTI data"
           className={cn(
-            "w-full overflow-hidden rounded-2xl border bg-card shadow-[0_24px_64px_-24px_rgba(0,0,0,0.35)] transition-colors",
+            "flex max-h-[960px] w-full flex-auto flex-col overflow-hidden rounded-2xl border bg-card shadow-[0_24px_64px_-24px_rgba(0,0,0,0.35)] transition-colors",
             dragging ? "border-primary" : "border-line-strong",
           )}
         >
@@ -165,27 +166,30 @@ export function Landing({ onFiles, onSample, loading }: LandingProps) {
             ))}
           </div>
 
-          <div className="flex min-h-[300px] lg:min-h-[420px]">
-            {/* Empty series rail */}
+          <div className="flex min-h-[300px] flex-1 lg:min-h-[420px]">
+            {/* Empty series rail. The rows are positioned absolutely so they
+                fill whatever height the stage has without adding to it. */}
             <div
               aria-hidden="true"
-              className="hidden w-[240px] flex-none flex-col gap-2 border-r border-line p-3 md:flex"
+              className="relative hidden w-[240px] flex-none overflow-hidden border-r border-line md:block"
             >
-              <div className="flex text-xs text-faint">
-                <span>Series</span>
-              </div>
-              {[0, 1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="flex items-center gap-2.5 rounded-[10px] border border-dashed border-line p-2"
-                >
-                  <div className="size-10 flex-none rounded-md bg-elevated/60" />
-                  <div className="flex flex-1 flex-col gap-1.5">
-                    <div className="h-2 w-4/5 rounded bg-elevated" />
-                    <div className="h-2 w-1/2 rounded bg-elevated/70" />
-                  </div>
+              <div className="absolute inset-0 flex flex-col gap-2 p-3 [mask-image:linear-gradient(to_bottom,black_75%,transparent)]">
+                <div className="flex text-xs text-faint">
+                  <span>Series</span>
                 </div>
-              ))}
+                {Array.from({ length: 16 }, (_, i) => (
+                  <div
+                    key={i}
+                    className="flex flex-none items-center gap-2.5 rounded-[10px] border border-dashed border-line p-2"
+                  >
+                    <div className="size-10 flex-none rounded-md bg-elevated/60" />
+                    <div className="flex flex-1 flex-col gap-1.5">
+                      <div className="h-2 w-4/5 rounded bg-elevated" />
+                      <div className="h-2 w-1/2 rounded bg-elevated/70" />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {/* Stage */}
