@@ -201,6 +201,13 @@ describe('createAnonymizer', () => {
     expect(value(b.dict, '00100020')).not.toBe(value(a.dict, '00100020'))
   })
 
+  test('gives files without an ID the code of the patient they belong to', () => {
+    const untagged = image('1.2.826.0.1.11', { '00100020': ['LO', ''] })
+    const [first, second] = anonymizeAll([untagged, image('1.2.826.0.1.10')], { patientId: 'PID-1' })
+    expect(value(first.dict, '00100020')).toBe(value(second.dict, '00100020'))
+    expect(first.text).not.toContain('PID-1')
+  })
+
   test('starts afresh for each export', () => {
     const first = anonymizeOne()
     const second = anonymizeOne()
