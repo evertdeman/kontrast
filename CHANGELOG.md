@@ -1,3 +1,13 @@
+# [1.11.0](https://github.com/evertdeman/kontrast/compare/v1.10.1...v1.11.0) (2026-12-23)
+
+### Bug Fixes
+
+* keep removed studies out when files are being added ([5fc895b](https://github.com/evertdeman/kontrast/commit/5fc895bf3e481d97b6eb3bec2b89da03e6f9e7d8))
+
+### Features
+
+* remove a series or a whole patient from the session ([a8f24d1](https://github.com/evertdeman/kontrast/commit/a8f24d12e7a70b6e7e62e7d6c8be70397aed3cd2))
+
 ## [1.10.1](https://github.com/evertdeman/kontrast/compare/v1.10.0...v1.10.1) (2026-12-23)
 
 ### Bug Fixes

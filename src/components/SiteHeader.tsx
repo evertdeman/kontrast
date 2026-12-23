@@ -67,11 +67,11 @@ export function SiteHeader({ section, home }: SiteHeaderProps) {
             href={SITE.sourceUrl}
             target="_blank"
             rel="noreferrer"
-            aria-label="Star on GitHub"
+            aria-label="Source code"
             className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
             <GithubIcon className="size-4" />
-            <span className="hidden sm:inline">Star on GitHub</span>
+            <span className="hidden sm:inline">Source code</span>
           </a>
           <ThemeToggle />
         </nav>
