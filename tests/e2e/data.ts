@@ -108,6 +108,45 @@ export function ctHeadZip(dir: string, count = 6): string {
   return file
 }
 
+/**
+ * One patient with a CT from 2023 and an MR from 2024, and a second patient
+ * who shares their ID but not their name.
+ */
+export function patientsZip(dir: string): string {
+  const studies = [
+    { name: 'Followup^Fiona', modality: 'CT', description: 'CT baseline', date: '20230301', images: 3 },
+    { name: 'Followup^Fiona', modality: 'MR', description: 'MR follow-up', date: '20240301', images: 2 },
+    { name: 'Other^Oscar', modality: 'CT', description: 'CT other', date: '20240401', images: 1 },
+  ]
+  const entries: Record<string, Uint8Array> = {}
+  studies.forEach(({ name, modality, description, date, images }, s) => {
+    const studyUID = `1.2.826.0.1.3680043.99.60${s}`
+    for (let i = 0; i < images; i++) {
+      entries[`${s}/IM${i}.dcm`] = buildDicom({
+        '00080016': ['UI', CT_IMAGE_STORAGE],
+        '00080018': ['UI', `${studyUID}.1.${i + 1}`],
+        '00080020': ['DA', date],
+        '00080060': ['CS', modality],
+        '00081030': ['LO', description],
+        '0008103E': ['LO', `${modality} axial`],
+        '00100010': ['PN', name],
+        '00100020': ['LO', 'SHARED-ID'],
+        '0020000D': ['UI', studyUID],
+        '0020000E': ['UI', `${studyUID}.1`],
+        '00200011': ['IS', '1'],
+        '00200013': ['IS', String(i + 1)],
+        '00200032': ['DS', `-32\\-32\\${i * 5}`],
+        '00200037': ['DS', '1\\0\\0\\0\\1\\0'],
+        '00280030': ['DS', '1\\1'],
+        ...imagePixels(64, (x, y) => (Math.hypot(x - 32, y - 32) < 25 ? 1000 : 0)),
+      })
+    }
+  })
+  const file = path.join(dir, 'patients.zip')
+  writeFileSync(file, zipSync(entries))
+  return file
+}
+
 /** An axial NIfTI volume (identity sform) with a bright disk on every slice. */
 const brainNifti = () =>
   buildNifti({

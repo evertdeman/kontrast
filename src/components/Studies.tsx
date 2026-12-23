@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   Plus,
@@ -13,6 +13,7 @@ import {
   Info,
   FilePen,
   Download,
+  User,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -29,8 +30,7 @@ import { ProgressBar } from '@/components/ProgressBar'
 import { SeriesThumbnail } from '@/components/SeriesThumbnail'
 import { StudyDetailsDialog } from '@/components/StudyDetailsDialog'
 import { EditTagsDialog } from '@/components/EditTagsDialog'
-import { getImageFile } from '@/lib/cornerstone/loadDicom'
-import { studyFiles } from '@/lib/cornerstone/studyFiles'
+import { COPY_LABELS, copyKindOfStudy, studyFiles } from '@/lib/cornerstone/studyFiles'
 import {
   copyKindOf,
   type CopyKind,
@@ -44,6 +44,9 @@ import { SiteHeader } from '@/components/SiteHeader'
 import {
   NO_STUDY_DESCRIPTION,
   formatBytes,
+  groupByPatient,
+  type PatientInfo,
+  type SeriesRef,
   type StudyInfo,
   type SeriesInfo,
 } from '@/lib/cornerstone/studies'
@@ -52,7 +55,8 @@ import type { IndexingProgress } from '@/lib/cornerstone/loadDicom'
 interface StudiesProps {
   studies: StudyInfo[]
   indexing: IndexingProgress | null
-  onOpenSeries: (studyUID: string, seriesUID: string) => void
+  /** Open these studies in the viewer, starting on one of their series. */
+  onOpen: (studies: StudyInfo[], initialSeries: SeriesRef) => void
   onAddFiles: (files: File[]) => void
   onRemoveStudy: (study: StudyInfo) => void
   onClearSession: () => void
@@ -60,23 +64,20 @@ interface StudiesProps {
 
 const toFiles = (list: FileList | null): File[] => (list ? Array.from(list) : [])
 
-/** How Kontrast made a study, if it is a copy (anonymised or edited) rather than the user's own files. */
-const copyKindOfStudy = (study: StudyInfo) => copyKindOf(getImageFile(study.series[0]?.imageIds[0] ?? ''))
 const isCopy = (study: StudyInfo) => !!copyKindOfStudy(study)
 
-const COPY_LABELS: Record<CopyKind, string> = { anonymised: 'Anonymised copy', edited: 'Edited copy' }
-
 const COLS =
-  'grid-cols-[72px_minmax(0,2.2fr)_minmax(0,1fr)_110px_72px_84px_84px_128px]'
+  'grid-cols-[72px_minmax(0,1fr)_110px_72px_84px_84px_128px]'
 
 export function Studies({
   studies,
   indexing,
-  onOpenSeries,
+  onOpen,
   onAddFiles,
   onRemoveStudy,
   onClearSession,
 }: StudiesProps) {
+  const patients = useMemo(() => groupByPatient(studies), [studies])
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [anonymizing, setAnonymizing] = useState<StudyInfo | null>(null)
   const [describing, setDescribing] = useState<StudyInfo | null>(null)
@@ -141,6 +142,12 @@ export function Studies({
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
 
+  /** Open studies together, starting on the first series of the first one. */
+  const openStudies = (opened: StudyInfo[]) => {
+    const [{ studyUID, series }] = opened
+    onOpen(opened, { studyUID, seriesUID: series[0].seriesUID })
+  }
+
   const toggle = (uid: string) =>
     setExpanded((prev) => {
       const next = new Set(prev)
@@ -165,7 +172,7 @@ export function Studies({
           <div className="flex flex-col gap-1.5">
             <h1 className="text-[28px] font-semibold tracking-tight">Studies</h1>
             <p className="text-sm text-muted-foreground">
-              Grouped by StudyInstanceUID. Held in memory until you close this tab.
+              Grouped by patient. Held in memory until you close this tab.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -206,47 +213,53 @@ export function Studies({
           </div>
         )}
 
-        {/* Studies table */}
-        {studies.length > 0 ? (
-          <div className="overflow-x-auto rounded-xl border border-line-strong">
-            <div className="min-w-[860px]">
-              <div
-                className={cn(
-                  'grid items-center gap-3 border-b border-line-strong bg-card px-3 py-2.5 text-xs text-muted-foreground',
-                  COLS,
-                )}
-              >
-                <span>Modality</span>
-                <span>Description</span>
-                <span>Patient</span>
-                <span>Date</span>
-                <span>Series</span>
-                <span>Images</span>
-                <span>Size</span>
-                <span />
+        {/* One table per patient */}
+        {patients.length > 0 ? (
+          patients.map((patient) => (
+            <section
+              key={patient.key}
+              aria-label={patient.name}
+              className="overflow-hidden rounded-xl border border-line-strong"
+            >
+              <PatientHeader patient={patient} onOpenAll={() => openStudies(patient.studies)} />
+              <div className="overflow-x-auto">
+                <div className="min-w-[720px]">
+                  <div
+                    className={cn(
+                      'grid items-center gap-3 border-b border-line px-3 py-2 text-xs text-muted-foreground',
+                      COLS,
+                    )}
+                  >
+                    <span>Modality</span>
+                    <span>Description</span>
+                    <span>Date</span>
+                    <span>Series</span>
+                    <span>Images</span>
+                    <span>Size</span>
+                    <span />
+                  </div>
+                  {patient.studies.map((study) => (
+                    <StudyRow
+                      key={study.studyUID}
+                      study={study}
+                      expanded={expanded.has(study.studyUID)}
+                      onToggle={() => toggle(study.studyUID)}
+                      onOpenStudy={() => openStudies([study])}
+                      onOpenSeries={(seriesUID) =>
+                        onOpen([study], { studyUID: study.studyUID, seriesUID })
+                      }
+                      onAnonymize={() => setAnonymizing(study)}
+                      onShowDetails={() => setDescribing(study)}
+                      onEditTags={() => setEditing(study)}
+                      copyKind={copyKindOfStudy(study)}
+                      onDownload={isCopy(study) ? () => downloadStudy(study) : undefined}
+                      onRemove={() => requestRemove(study)}
+                    />
+                  ))}
+                </div>
               </div>
-
-              {studies.map((study) => (
-                <StudyRow
-                  key={study.studyUID}
-                  study={study}
-                  expanded={expanded.has(study.studyUID)}
-                  onToggle={() => toggle(study.studyUID)}
-                  onOpenStudy={() =>
-                    study.series[0] &&
-                    onOpenSeries(study.studyUID, study.series[0].seriesUID)
-                  }
-                  onOpenSeries={(seriesUID) => onOpenSeries(study.studyUID, seriesUID)}
-                  onAnonymize={() => setAnonymizing(study)}
-                  onShowDetails={() => setDescribing(study)}
-                  onEditTags={() => setEditing(study)}
-                  copyKind={copyKindOfStudy(study)}
-                  onDownload={isCopy(study) ? () => downloadStudy(study) : undefined}
-                  onRemove={() => requestRemove(study)}
-                />
-              ))}
-            </div>
-          </div>
+            </section>
+          ))
         ) : (
           !indexing && (
             <div className="rounded-xl border border-dashed border-line-strong px-6 py-16 text-center text-sm text-muted-foreground">
@@ -296,6 +309,50 @@ export function Studies({
           e.target.value = ''
         }}
       />
+    </div>
+  )
+}
+
+function PatientHeader({
+  patient,
+  onOpenAll,
+}: {
+  patient: PatientInfo
+  onOpenAll: () => void
+}) {
+  const count = patient.studies.length
+  return (
+    <div className="flex min-h-13 items-center justify-between gap-3 border-b border-line-strong bg-card px-3 py-2">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <User className="size-4 flex-none text-muted-foreground" />
+        <h2
+          className={cn(
+            'truncate text-sm font-semibold',
+            !patient.identified && 'text-muted-foreground',
+          )}
+        >
+          {patient.name}
+        </h2>
+        {/* Anonymised copies use the same pseudonym for both. */}
+        {patient.id && patient.id !== patient.name && (
+          <span className="truncate font-mono text-xs text-muted-foreground">{patient.id}</span>
+        )}
+        <span className="flex-none text-xs text-muted-foreground">
+          {count} {count === 1 ? 'study' : 'studies'}
+        </span>
+      </div>
+      {/* Studies without patient details may belong to different people. */}
+      {patient.identified && (
+        <button
+          type="button"
+          onClick={onOpenAll}
+          aria-label={`Open all studies of ${patient.name}`}
+          className="flex h-8 flex-none items-center gap-1.5 rounded-md border border-line-strong bg-secondary px-3 text-[13px] font-medium transition-colors hover:brightness-110"
+        >
+          Open all
+          <ArrowRight className="size-3.5" />
+        </button>
+      )}
     </div>
   )
 }
@@ -357,7 +414,6 @@ function StudyRow({
             </span>
           )}
         </div>
-        <span className="truncate text-muted-foreground">{study.patient}</span>
         <span className="font-mono text-[13px] text-muted-foreground">
           {study.date}
         </span>

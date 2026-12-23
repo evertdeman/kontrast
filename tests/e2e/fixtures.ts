@@ -43,12 +43,15 @@ export async function openFiles(page: Page, paths: string[]) {
   await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(paths)
 }
 
-/** The row of the studies table that contains `text`. */
+/** The section of the studies table for the patient whose name, ID or studies contain `text`. */
+export const patientSection = (page: Page, text: string | RegExp): Locator =>
+  page.locator('main section').filter({ hasText: text })
+
+/** The study rows of the patient whose name, ID or studies contain `text`. */
 export function studyRow(page: Page, text: string | RegExp): Locator {
-  return page
-    .locator('main .grid')
+  return patientSection(page, text)
+    .locator('.grid')
     .filter({ has: page.getByTitle('Show study details') })
-    .filter({ hasText: text })
 }
 
 export async function studyAction(page: Page, row: Locator, item: string | RegExp) {

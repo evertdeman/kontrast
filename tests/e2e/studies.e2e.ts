@@ -1,13 +1,17 @@
-import { SAMPLE_ZIP, longValuesFile, tempDir } from './data'
+import { SAMPLE_ZIP, longValuesFile, niftiFile, niftiGzFile, patientsZip, tempDir } from './data'
 import {
   canvasHasContent,
   expect,
   openButtons,
   openFiles,
   openSample,
+  openViewer,
+  sliceCounter,
   studyAction,
   studyRow,
   test,
+  viewport,
+  windowLevel,
 } from './fixtures'
 
 const dialog = (page: import('@playwright/test').Page) => page.getByRole('dialog')
@@ -102,4 +106,62 @@ test('long values wrap within their column, and UTF-8 names display correctly', 
     return out
   })
   expect(overflowing).toEqual([])
+})
+
+test.describe('with several studies of one patient open', () => {
+  test.beforeEach(async ({ page }) => {
+    await openFiles(page, [patientsZip(tempDir())])
+    await expect(openButtons(page)).toHaveCount(3)
+  })
+
+  test('groups studies by patient, newest first', async ({ page }) => {
+    await expect(page.locator('main section')).toHaveCount(2)
+    await expect(studyRow(page, 'Followup Fiona')).toContainText(['MR follow-up', 'CT baseline'])
+    await expect(studyRow(page, 'Other Oscar')).toContainText(['CT other'])
+    await expect(page.getByRole('button', { name: /^Open all studies of/ })).toHaveCount(2)
+  })
+
+  test('opens all studies of a patient, and switches between them', async ({ page }) => {
+    await page.getByRole('button', { name: 'Open all studies of Followup Fiona' }).click()
+    const rail = page.getByRole('complementary', { name: 'Series' })
+    await expect(rail.getByRole('heading')).toHaveText(['Followup Fiona', 'MR follow-up', 'CT baseline'])
+    await expect(sliceCounter(page)).toHaveText('1 / 2')
+    await expect(page.getByRole('banner')).toContainText('MR follow-up')
+    const mrWindow = await windowLevel(page)
+
+    await rail.getByRole('button', { name: /CT axial/ }).click()
+    await expect(sliceCounter(page)).toHaveText('1 / 3')
+    await expect(page.getByRole('banner')).toContainText('CT baseline')
+    await expect(viewport(page).getByText('2023-03-01')).toBeVisible()
+    await page.keyboard.press('2')
+    await expect.poll(() => windowLevel(page)).toBe('W 1500 L -600')
+
+    // A CT window must not carry over to the MR.
+    await rail.getByRole('button', { name: /MR axial/ }).click()
+    await expect(sliceCounter(page)).toHaveText('1 / 2')
+    await expect.poll(() => windowLevel(page)).toBe(mrWindow)
+
+    // The filter matches studies as well as series.
+    const filter = rail.getByRole('textbox', { name: 'Filter studies and series' })
+    for (const query of ['CT axial', 'baseline', '2023-03']) {
+      await filter.fill(query)
+      await expect(rail.getByRole('heading')).toHaveText(['Followup Fiona', 'CT baseline'])
+      await expect(rail.getByRole('button')).toHaveText([/CT axial/])
+    }
+  })
+
+  test('opening one study shows only that study', async ({ page }) => {
+    await openViewer(page, studyRow(page, 'Followup Fiona').filter({ hasText: 'CT baseline' }))
+    const rail = page.getByRole('complementary', { name: 'Series' })
+    await expect(rail.getByRole('button')).toHaveCount(1)
+    await expect(rail.getByRole('heading')).toHaveText(['Followup Fiona'])
+  })
+})
+
+test('studies without patient details are listed together, but not opened together', async ({ page }) => {
+  await openFiles(page, [niftiFile(tempDir()), niftiGzFile(tempDir())])
+  await expect(openButtons(page)).toHaveCount(2)
+  await expect(page.locator('main section')).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'No patient details' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Open all/ })).toHaveCount(0)
 })

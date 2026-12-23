@@ -25,7 +25,8 @@ Kontrast is a DICOM viewer that runs entirely in your browser. Drop in a folder,
 
 **Viewing**
 
-- Studies and series grouped automatically, with thumbnails, and slices ordered by their position in the body
+- Studies grouped by patient, and series by study, with thumbnails, and slices ordered by their position in the body
+- Open one study, or all of a patient's studies together
 - Scroll through slices or play a series on a loop
 - Window/level, with CT presets (soft tissue, lung, bone, brain, subdural, liver), invert, zoom, pan and reset
 - Measurements: length, angle, and elliptical regions with Hounsfield statistics

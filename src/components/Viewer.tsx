@@ -20,19 +20,21 @@ import {
   type WindowPreset,
 } from '@/lib/cornerstone/windowing'
 import { getStudyHeader } from '@/lib/cornerstone/metadata'
-import type { StudyInfo } from '@/lib/cornerstone/studies'
+import type { SeriesRef, StudyInfo } from '@/lib/cornerstone/studies'
 import { TOOL_KEYS, isTypingTarget } from '@/lib/shortcuts'
 
 interface ViewerProps {
-  study: StudyInfo
-  initialSeriesUID: string
+  /** One study, or several of the same patient. */
+  studies: StudyInfo[]
+  initialSeries: SeriesRef
   onBack: () => void
 }
 
-export function Viewer({ study, initialSeriesUID, onBack }: ViewerProps) {
-  const [activeSeriesUID, setActiveSeriesUID] = useState(initialSeriesUID)
+export function Viewer({ studies, initialSeries, onBack }: ViewerProps) {
+  const [active, setActive] = useState(initialSeries)
+  const study = studies.find((s) => s.studyUID === active.studyUID) ?? studies[0]
   const activeSeries =
-    study.series.find((s) => s.seriesUID === activeSeriesUID) ?? study.series[0]
+    study.series.find((s) => s.seriesUID === active.seriesUID) ?? study.series[0]
   const imageIds = activeSeries.imageIds
   const total = imageIds.length
   // NIfTI has no DICOM header to show, so the full-header view (button + H) is hidden.
@@ -86,14 +88,13 @@ export function Viewer({ study, initialSeriesUID, onBack }: ViewerProps) {
   }, [viewport, activeTool])
 
   const handleSeriesSelect = useCallback(
-    (seriesUID: string) => {
-      const next = study.series.find((s) => s.seriesUID === seriesUID)
-      if (!next || next === activeSeries) return
+    (next: SeriesRef) => {
+      if (next.studyUID === study.studyUID && next.seriesUID === activeSeries.seriesUID) return
       setPlaying(false)
       setIndex(0)
-      setActiveSeriesUID(seriesUID)
+      setActive(next)
     },
-    [study.series, activeSeries],
+    [study, activeSeries],
   )
 
   const handleInvert = useCallback(() => {
@@ -183,8 +184,8 @@ export function Viewer({ study, initialSeriesUID, onBack }: ViewerProps) {
       <ViewerTopBar header={header} onBack={onBack} />
       <div className="flex min-h-0 flex-1">
         <SeriesRail
-          series={study.series}
-          activeSeriesUID={activeSeries.seriesUID}
+          studies={studies}
+          active={{ studyUID: study.studyUID, seriesUID: activeSeries.seriesUID }}
           onSelect={handleSeriesSelect}
         />
         <div className="flex min-w-0 flex-1 flex-col">
