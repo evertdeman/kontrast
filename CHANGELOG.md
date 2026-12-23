@@ -1,3 +1,13 @@
+# [1.9.0](https://github.com/evertdeman/kontrast/compare/v1.8.1...v1.9.0) (2026-12-23)
+
+### Bug Fixes
+
+* only group studies that are clearly of the same patient ([70db6c9](https://github.com/evertdeman/kontrast/commit/70db6c92e3b27d607f8c9510061bb47f1c9ee392))
+
+### Features
+
+* group studies by patient and open them together ([6494d5c](https://github.com/evertdeman/kontrast/commit/6494d5c4c55b1ebfba88bd5c889ee3edb1114cd7))
+
 ## [1.8.1](https://github.com/evertdeman/kontrast/compare/v1.8.0...v1.8.1) (2026-12-09)
 
 ### Bug Fixes
