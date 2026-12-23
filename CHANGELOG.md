@@ -1,3 +1,11 @@
+## [1.10.1](https://github.com/evertdeman/kontrast/compare/v1.10.0...v1.10.1) (2026-12-23)
+
+### Bug Fixes
+
+* anonymise files without a patient ID along with the rest ([ea10eb6](https://github.com/evertdeman/kontrast/commit/ea10eb68f0724fe4f374675ebb145043b8693622))
+* do not group nameless studies by an ID that others may share ([29143cd](https://github.com/evertdeman/kontrast/commit/29143cd0dd5008298a52e7ea2921086cdc2cafa5))
+* only edit the chosen series when studies share a series UID ([dda3d06](https://github.com/evertdeman/kontrast/commit/dda3d06cbe2c99436f60b24e1ad7bebebf6f148c))
+
 # [1.10.0](https://github.com/evertdeman/kontrast/compare/v1.9.0...v1.10.0) (2026-12-23)
 
 ### Bug Fixes
