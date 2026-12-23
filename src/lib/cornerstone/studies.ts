@@ -143,20 +143,21 @@ export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
 export const namesPatient = ({ identity }: StudyInfo): boolean => !!(identity.id || identity.name)
 
 /**
- * Whether an ID is unlikely to be shared by different people, such as the codes
- * of de-identified data, unlike "1", "UNKNOWN" or "00000000".
+ * Whether an ID is a long hexadecimal code, such as a hash or UUID, which two
+ * people won't share. Anything with a counter or a hospital number in it, such as
+ * "sub-0001" or "12345678", can turn up in several datasets.
  */
-const isDistinctive = (id: string) => id.length >= 8 && /\d/.test(id) && new Set(id).size > 3
+const isUniqueCode = (id: string) => /^[0-9a-f]{16,}$/i.test(id.replaceAll('-', '')) && new Set(id).size > 4
 
 /**
  * A key shared by studies that may be of the same patient, or null if a study
- * can't be matched. Short IDs repeat across hospitals and names across people,
- * so two identifiers must agree, unless the ID is distinctive and there is no
+ * can't be matched. Most IDs repeat across hospitals and names across people,
+ * so two identifiers must agree, unless the ID is a unique code and there is no
  * name to compare.
  */
 function matchKey({ id, name, birthDate }: PatientIdentity): string | null {
   const normalized = name.toUpperCase()
-  if (id && (name || isDistinctive(id))) return JSON.stringify([id, normalized])
+  if (id && (name || isUniqueCode(id))) return JSON.stringify([id, normalized])
   return birthDate && (id || name) ? JSON.stringify([id, normalized, birthDate]) : null
 }
 
