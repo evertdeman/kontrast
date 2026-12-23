@@ -58,6 +58,42 @@ test.describe('with the sample open', () => {
     await expect(openButtons(page)).toHaveCount(1)
   })
 
+  test('removing a series asks first and leaves the rest, and it can be added again', async ({ page }) => {
+    const row = studyRow(page, 'Sample')
+    await row.getByRole('button', { name: 'MR', exact: true }).click()
+    const remove = page.getByRole('button', { name: /^Remove series/ })
+    await expect(remove).toHaveCount(2)
+
+    await page.getByRole('button', { name: 'Remove series Axial FLAIR' }).click()
+    await expect(dialog(page)).toContainText('Remove this series?')
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(remove).toHaveCount(2)
+
+    await page.getByRole('button', { name: 'Remove series Axial FLAIR' }).click()
+    await expect(dialog(page)).not.toContainText('the study goes too')
+    await dialog(page).getByRole('button', { name: 'Remove' }).click()
+    await expect(remove).toHaveAccessibleName('Remove series Axial T1')
+
+    // The remaining series still opens, and is the only one left out of the re-added files.
+    await openViewer(page, row)
+    await expect(page.getByRole('complementary', { name: 'Series' }).getByRole('button')).toHaveText([/Axial T1/])
+    await page.getByRole('button', { name: 'Studies' }).click()
+    await openFiles(page, [SAMPLE_ZIP])
+    await expect(page.getByText('Indexed 39 images.')).toBeVisible()
+    await expect(row).toContainText('78')
+  })
+
+  test('removing the only series left removes its study', async ({ page }) => {
+    await studyRow(page, 'Sample').getByRole('button', { name: 'MR', exact: true }).click()
+    for (const name of ['Axial FLAIR', 'Axial T1']) {
+      await page.getByRole('button', { name: `Remove series ${name}` }).click()
+      if (name === 'Axial T1') await expect(dialog(page)).toContainText('the study goes too')
+      await dialog(page).getByRole('button', { name: 'Remove' }).click()
+      await expect(dialog(page)).toHaveCount(0)
+    }
+    await expect(page.getByText('No studies loaded')).toBeVisible()
+  })
+
   test('a study removed while files are being added stays removed', async ({ page }) => {
     await openFiles(page, [largeCtZip(tempDir(), 40)])
     await studyAction(page, studyRow(page, 'Sample'), 'Remove from session')

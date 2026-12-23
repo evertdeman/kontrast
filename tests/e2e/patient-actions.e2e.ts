@@ -67,6 +67,15 @@ test.describe('with several studies of one patient open', () => {
     await expect(studyRow(page, 'Followup Fiona')).toHaveCount(2)
   })
 
+  test('removes all studies of a patient, after asking', async ({ page }) => {
+    await patientAction(page, 'Followup Fiona', 'Remove all studies from session')
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('All 2 studies of Followup Fiona will be removed')
+    await dialog.getByRole('button', { name: 'Remove' }).click()
+    await expect(page.locator('main section')).toHaveCount(1)
+    await expect(studyRow(page, 'Other Oscar')).toHaveCount(1)
+  })
+
   test('edits tags in all studies of a patient, or in one series of them', async ({ page }) => {
     await patientAction(page, 'Followup Fiona', 'Edit tags in all studies…')
     const dialog = page.getByRole('dialog')

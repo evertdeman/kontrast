@@ -10,7 +10,12 @@ import {
   type IndexingProgress,
   type RegisteredInstance,
 } from '@/lib/cornerstone/loadDicom'
-import { groupIntoStudies, type SeriesRef, type StudyInfo } from '@/lib/cornerstone/studies'
+import {
+  groupIntoStudies,
+  type SeriesInfo,
+  type SeriesRef,
+  type StudyInfo,
+} from '@/lib/cornerstone/studies'
 import { expandArchives, loadSampleFiles } from '@/lib/files'
 
 /**
@@ -129,11 +134,11 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [hasSession])
 
-  const removeStudy = useCallback((study: StudyInfo) => {
-    const imageIds = new Set(study.series.flatMap((s) => s.imageIds))
+  const removeSeries = useCallback((series: SeriesInfo[], name: string) => {
+    const imageIds = new Set(series.flatMap((s) => s.imageIds))
     releaseImages([...imageIds])
     setRegistered((current) => current.filter((inst) => !imageIds.has(inst.imageIds[0])))
-    toast.success(`Removed “${study.description}” from the session.`)
+    toast.success(`Removed “${name}” from the session.`)
   }, [])
 
   const clearSession = useCallback(() => {
@@ -166,7 +171,7 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
       indexing={indexing}
       onOpen={openInViewer}
       onAddFiles={(files) => handleFiles(files, true)}
-      onRemoveStudy={removeStudy}
+      onRemoveSeries={removeSeries}
       onClearSession={clearSession}
     />
   )
