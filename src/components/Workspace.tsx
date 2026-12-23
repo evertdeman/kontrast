@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Studies } from '@/components/Studies'
 import { Viewer } from '@/components/Viewer'
@@ -10,7 +10,7 @@ import {
   type IndexingProgress,
   type RegisteredInstance,
 } from '@/lib/cornerstone/loadDicom'
-import { groupIntoStudies, type StudyInfo } from '@/lib/cornerstone/studies'
+import { groupIntoStudies, type SeriesRef, type StudyInfo } from '@/lib/cornerstone/studies'
 import { expandArchives, loadSampleFiles } from '@/lib/files'
 
 /**
@@ -32,9 +32,11 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
   const [view, setView] = useState<View>('studies')
   const [registered, setRegistered] = useState<RegisteredInstance[]>([])
   const [studies, setStudies] = useState<StudyInfo[]>([])
-  const [active, setActive] = useState<{ studyUID: string; seriesUID: string } | null>(
-    null,
-  )
+  /** The studies open in the viewer, and the series it starts on. */
+  const [active, setActive] = useState<{
+    studyUIDs: string[]
+    initialSeries: SeriesRef
+  } | null>(null)
   const [indexing, setIndexing] = useState<IndexingProgress | null>(null)
   // Aborted when the session is cleared, so in-flight indexing stops registering files.
   const session = useRef(new AbortController())
@@ -114,8 +116,8 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const openSeries = useCallback((studyUID: string, seriesUID: string) => {
-    setActive({ studyUID, seriesUID })
+  const openInViewer = useCallback((opened: StudyInfo[], initialSeries: SeriesRef) => {
+    setActive({ studyUIDs: opened.map((s) => s.studyUID), initialSeries })
     setView('viewer')
   }, [])
 
@@ -135,10 +137,9 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
       const remaining = registered.filter((inst) => !imageIds.has(inst.imageIds[0]))
       setRegistered(remaining)
       setStudies(groupIntoStudies(remaining))
-      if (active?.studyUID === study.studyUID) setActive(null)
       toast.success(`Removed “${study.description}” from the session.`)
     },
-    [registered, active],
+    [registered],
   )
 
   const clearSession = useCallback(() => {
@@ -147,15 +148,19 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
     onExit()
   }, [onExit])
 
-  const activeStudy = active
-    ? studies.find((s) => s.studyUID === active.studyUID)
-    : undefined
+  const activeStudies = useMemo(
+    () =>
+      (active?.studyUIDs ?? [])
+        .map((uid) => studies.find((s) => s.studyUID === uid))
+        .filter((s): s is StudyInfo => !!s),
+    [active, studies],
+  )
 
-  if (view === 'viewer' && active && activeStudy) {
+  if (view === 'viewer' && active && activeStudies.length > 0) {
     return (
       <Viewer
-        study={activeStudy}
-        initialSeriesUID={active.seriesUID}
+        studies={activeStudies}
+        initialSeries={active.initialSeries}
         onBack={() => setView('studies')}
       />
     )
@@ -165,7 +170,7 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
     <Studies
       studies={studies}
       indexing={indexing}
-      onOpenSeries={openSeries}
+      onOpen={openInViewer}
       onAddFiles={(files) => handleFiles(files, true)}
       onRemoveStudy={removeStudy}
       onClearSession={clearSession}

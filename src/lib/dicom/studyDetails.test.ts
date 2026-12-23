@@ -64,6 +64,7 @@ function study(list: SeriesInfo[]): StudyInfo {
     studyUID: '1.2.3',
     description: 'Head',
     patient: 'Doe Jane',
+    identity: { id: 'PID-1', name: 'Doe Jane', birthDate: '' },
     date: '2024-01-31',
     modality: 'CT',
     accession: 'ACC1',

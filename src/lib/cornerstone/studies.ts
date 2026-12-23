@@ -1,6 +1,7 @@
 /** Group registered DICOM images into studies → series for the browser view. */
 import type { RegisteredInstance } from '@/lib/cornerstone/loadDicom'
 import { sortSlices } from '@/lib/dicom/geometry'
+import type { DicomTags } from '@/lib/dicom/parse'
 
 export interface SeriesInfo {
   seriesUID: string
@@ -11,10 +12,18 @@ export interface SeriesInfo {
   bytes: number
 }
 
+/** What the header says about who the patient is; empty when absent. */
+export interface PatientIdentity {
+  id: string
+  name: string
+  birthDate: string
+}
+
 export interface StudyInfo {
   studyUID: string
   description: string
   patient: string
+  identity: PatientIdentity
   date: string
   modality: string
   accession: string
@@ -25,13 +34,42 @@ export interface StudyInfo {
   format: 'dicom' | 'nifti'
 }
 
+/** Names one series; series UIDs are only looked up within their study. */
+export interface SeriesRef {
+  studyUID: string
+  seriesUID: string
+}
+
+export interface PatientInfo {
+  key: string
+  name: string
+  id: string
+  /** False for the group of studies that name no patient, which may not belong together. */
+  identified: boolean
+  /** Newest first. */
+  studies: StudyInfo[]
+}
+
 /** Shown when a study has no Study Description of its own. */
 export const NO_STUDY_DESCRIPTION = 'No study description'
+
+/** Shown when a study names no patient. */
+const ANONYMOUS = 'Anonymous'
 
 function formatDate(raw?: string): string {
   if (!raw || raw.length < 8) return raw || '—'
   return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
 }
+
+function patientOf(tags: DicomTags): PatientIdentity {
+  return {
+    id: tags.patientId.trim(),
+    name: tags.patientName.replace(/\s+/g, ' ').trim(),
+    birthDate: (tags.summary.PatientBirthDate ?? '').trim(),
+  }
+}
+
+const identifiers = (identity: PatientIdentity) => Object.values(identity).filter(Boolean).length
 
 export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
   const studies = new Map<string, StudyInfo>()
@@ -47,7 +85,8 @@ export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
       studies.set(studyKey, {
         studyUID: studyKey,
         description: tags.studyDescription || NO_STUDY_DESCRIPTION,
-        patient: tags.patientName || 'Anonymous',
+        patient: ANONYMOUS,
+        identity: { id: '', name: '', birthDate: '' },
         date: formatDate(tags.studyDate),
         modality: tags.modality || '—',
         accession: tags.accession || '',
@@ -56,6 +95,14 @@ export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
         bytes: 0,
         format: tags.format,
       })
+    }
+
+    // Some files, such as secondary captures, can lack patient tags the others have.
+    const study = studies.get(studyKey)!
+    const identity = patientOf(tags)
+    if (identifiers(identity) > identifiers(study.identity)) {
+      study.identity = identity
+      study.patient = identity.name || ANONYMOUS
     }
 
     if (!seriesMap.has(seriesKey)) {
@@ -68,7 +115,7 @@ export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
         bytes: 0,
       }
       seriesMap.set(seriesKey, { info, instances: [] })
-      studies.get(studyKey)!.series.push(info)
+      study.series.push(info)
     }
     seriesMap.get(seriesKey)!.instances.push(instance)
   })
@@ -90,6 +137,74 @@ export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
   }
 
   return Array.from(studies.values())
+}
+
+/** Whether a study says who the patient is, by name or ID. */
+export const namesPatient = ({ identity }: StudyInfo): boolean => !!(identity.id || identity.name)
+
+/**
+ * A key shared by studies that may be of the same patient, or null if a study
+ * can't be matched. IDs repeat across hospitals and names across people, so
+ * one identifier is never enough: two must agree.
+ */
+function matchKey({ id, name, birthDate }: PatientIdentity): string | null {
+  const normalized = name.toUpperCase()
+  if (id && name) return JSON.stringify([id, normalized])
+  return birthDate && (id || name) ? JSON.stringify([id, normalized, birthDate]) : null
+}
+
+/** Group studies by patient, in the order they were opened; unidentified studies go last. */
+export function groupByPatient(studies: StudyInfo[]): PatientInfo[] {
+  const birthDates = new Map<string, Set<string>>()
+  for (const { identity } of studies) {
+    const key = matchKey(identity)
+    if (!key || !identity.birthDate) continue
+    birthDates.set(key, (birthDates.get(key) ?? new Set()).add(identity.birthDate))
+  }
+
+  const patients = new Map<string, PatientInfo>()
+  const unidentified: StudyInfo[] = []
+
+  for (const study of studies) {
+    if (!namesPatient(study)) {
+      unidentified.push(study)
+      continue
+    }
+    const { birthDate } = study.identity
+    let key = matchKey(study.identity)
+    // Different birth dates mean different people, such as placeholder IDs and
+    // names. A study without one could then be either's, so it stands by itself.
+    if (key && (birthDates.get(key)?.size ?? 0) > 1) key = birthDate ? `${key}:${birthDate}` : null
+    key ??= `study:${study.studyUID}`
+
+    const patient = patients.get(key)
+    if (patient) patient.studies.push(study)
+    else {
+      patients.set(key, {
+        key,
+        name: study.patient,
+        id: study.identity.id,
+        identified: true,
+        studies: [study],
+      })
+    }
+  }
+
+  const groups = [...patients.values()]
+  if (unidentified.length > 0) {
+    groups.push({
+      key: 'unidentified',
+      name: 'No patient details',
+      id: '',
+      identified: false,
+      studies: unidentified,
+    })
+  }
+  const sortKey = (study: StudyInfo) => (study.date === '—' ? '' : study.date)
+  for (const { studies: members } of groups) {
+    members.sort((a, b) => sortKey(b).localeCompare(sortKey(a)))
+  }
+  return groups
 }
 
 export function formatBytes(bytes: number): string {

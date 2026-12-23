@@ -93,7 +93,7 @@ test('README demo', async ({ page }) => {
   await pause(1200)
 
   // Edit a tag for testing, and open the edited copy too.
-  const original = page.locator('main .grid').filter({ hasText: 'Kontrast Sample' }).filter({ has: page.getByTitle('Show study details') })
+  const original = page.locator('main section').filter({ hasText: 'Kontrast Sample' }).locator('.grid').filter({ has: page.getByTitle('Show study details') })
   await clickOn(original.getByRole('button', { name: 'Study actions' }))
   await pause(600)
   await clickOn(page.getByRole('menuitem', { name: 'Edit tags…' }))

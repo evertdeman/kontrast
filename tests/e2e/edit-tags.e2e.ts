@@ -106,8 +106,10 @@ test('opens an edited copy in Kontrast, marked and downloadable', async ({ page 
   await expect(original).not.toContainText('copy')
 
   await original.getByRole('button', { name: 'Study actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Details' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Download zip' })).toHaveCount(0)
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
 
   await studyAction(page, copy, 'Download zip')
   const { name, entries } = await savedZip(page)

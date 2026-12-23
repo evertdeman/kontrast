@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { RegisteredInstance } from '@/lib/cornerstone/loadDicom'
 import type { DicomTags } from '@/lib/dicom/parse'
-import { formatBytes, groupIntoStudies } from './studies'
+import { formatBytes, groupByPatient, groupIntoStudies } from './studies'
 
 function tags(overrides: Partial<DicomTags> = {}): DicomTags {
   return {
@@ -116,6 +116,84 @@ describe('groupIntoStudies', () => {
   test('says so when the study has no description, rather than borrowing a series one', () => {
     const [study] = groupIntoStudies([instance('a', { studyDescription: '' })])
     expect(study.description).toBe('No study description')
+  })
+})
+
+describe('groupByPatient', () => {
+  /** Group one single-image study per set of tags; returns the study UIDs per patient. */
+  const group = (...studies: Partial<DicomTags>[]) =>
+    groupByPatient(
+      groupIntoStudies(studies.map((t, i) => instance(`${i}`, { studyUID: `${i}`, ...t }))),
+    )
+  const born = (PatientBirthDate: string) => ({ summary: { PatientBirthDate } })
+  const uids = (patients: ReturnType<typeof group>) =>
+    patients.map((p) => p.studies.map((s) => s.studyUID))
+
+  test('groups studies by patient, in the order they were opened', () => {
+    const patients = group({}, { patientId: 'PID-2', patientName: 'Roe Richard' }, {})
+    expect(uids(patients)).toEqual([['0', '2'], ['1']])
+    expect(patients[0]).toMatchObject({ name: 'Doe Jane', id: 'PID-1', identified: true })
+  })
+
+  test('orders studies newest first, undated ones last', () => {
+    const patients = group({ studyDate: '' }, { studyDate: '20230101' }, { studyDate: '20250101' })
+    expect(uids(patients)).toEqual([['2', '1', '0']])
+  })
+
+  test('ignores case and spacing in names', () => {
+    expect(group({}, { patientName: 'DOE  JANE ' })).toHaveLength(1)
+  })
+
+  test('keeps patients apart when only the ID or only the name matches', () => {
+    expect(group({}, { patientName: 'Roe Richard' })).toHaveLength(2)
+    expect(group({}, { patientId: 'PID-2' })).toHaveLength(2)
+  })
+
+  test('without an ID, matches on name and birth date but not on name alone', () => {
+    const noId = (birthDate: string) => ({ patientId: '', ...born(birthDate) })
+    expect(group(noId('19800101'), noId('19800101'))).toHaveLength(1)
+    expect(group(noId('19800101'), noId('19900101'))).toHaveLength(2)
+    expect(group({ patientId: '' }, { patientId: '' })).toHaveLength(2)
+  })
+
+  test('without a name, matches on ID and birth date but not on ID alone', () => {
+    const nameless = { patientId: '1', patientName: '' }
+    expect(group(nameless, nameless)).toHaveLength(2)
+    const dated = { ...nameless, ...born('19800101') }
+    expect(group(dated, dated)).toHaveLength(1)
+  })
+
+  test('keeps patients apart when their birth dates differ, in any order', () => {
+    const [a, b, unknown] = [born('19500101'), born('20100101'), {}]
+    expect(uids(group(a, b, a))).toEqual([['0', '2'], ['1']])
+    // Without a birth date the study could be either patient's.
+    expect(group(a, b, unknown)).toHaveLength(3)
+    expect(group(unknown, a, b)).toHaveLength(3)
+  })
+
+  test('a missing birth date does not split a patient', () => {
+    expect(group({}, born('19800101'), born('19800101'))).toHaveLength(1)
+  })
+
+  test('identifies the patient even if the first file lacks patient tags', () => {
+    const untagged = { patientId: '', patientName: '' }
+    const [patient, ...others] = groupByPatient(
+      groupIntoStudies([
+        instance('capture', { studyUID: 'a', seriesUID: 'x', ...untagged }),
+        instance('slice', { studyUID: 'a' }),
+        instance('other', { studyUID: 'b' }),
+      ]),
+    )
+    expect(others).toEqual([])
+    expect(patient).toMatchObject({ name: 'Doe Jane', id: 'PID-1' })
+    expect(patient.studies).toHaveLength(2)
+  })
+
+  test('collects studies without patient details last', () => {
+    const nobody = { patientId: '', patientName: '' }
+    const patients = group(nobody, {}, nobody)
+    expect(uids(patients)).toEqual([['1'], ['0', '2']])
+    expect(patients.map((p) => p.identified)).toEqual([true, false])
   })
 })
 
