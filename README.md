@@ -180,21 +180,21 @@ Kontrast is in early development. Expect rough edges.
 
 ## Contributing
 
-Bug reports and ideas are very welcome: please open an issue if a file does not open or displays incorrectly, or if something could work better. Describe the file (modality, where it came from, transfer syntax) but **never attach real patient data**.
-
-Code contributions are not accepted at the moment: all code is written by the author, which keeps the licensing simple. Please do not open pull requests with code changes.
+Contributions are welcome, from bug reports to code. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a problem, set up the project and open a pull request. **Never attach real patient data** to an issue or pull request.
 
 ## Licence
 
-Kontrast is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE), with one added permission.
+Kontrast is open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). Copyright © 2026 Evert de Man and contributors.
 
 In plain words:
 
-- **Running the app is free for everyone, including commercial use.** Open scans in the [hosted version](https://evertdeman.github.io/kontrast/) or in a copy you run yourself, for any purpose, including paid work.
-- **Copying the code is free for non-commercial purposes** — personal use, study, research, teaching, or use by charities and public institutions. You may copy, modify and share the source.
-- **Copying, modifying or redistributing the code for commercial gain requires a separate licence from the author.**
+- **Anyone may use Kontrast for any purpose, including paid work**, in the [hosted version](https://evertdeman.github.io/kontrast/) or in a copy you run yourself.
+- **You may copy, change and share the code, also commercially**, as long as you pass it on under the same licence, with the source code.
+- **If you let others use a modified version over a network**, for example on your own website, you must offer them its source code too.
 
-This summary is for convenience only; the [licence text](LICENSE) is what applies.
+If these terms do not suit your product, a separate commercial licence is possible: contact the author through the [imprint](https://evertdeman.github.io/kontrast/#imprint).
+
+This summary is for convenience only; the [licence text](LICENSE) is what applies. Earlier versions were released under the PolyForm Noncommercial License 1.0.0 with an additional permission; the `LICENSE` file in each release says which licence applies to it.
 
 Third-party libraries are used under their own licences.
 
