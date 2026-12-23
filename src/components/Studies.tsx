@@ -341,13 +341,14 @@ function PatientHeader({
           {count} {count === 1 ? 'study' : 'studies'}
         </span>
       </div>
-      {/* Studies without patient details may belong to different people. */}
+      {/* Studies without patient details may belong to different people, and small
+          screens have no series list to switch studies with. */}
       {patient.identified && (
         <button
           type="button"
           onClick={onOpenAll}
           aria-label={`Open all studies of ${patient.name}`}
-          className="flex h-8 flex-none items-center gap-1.5 rounded-md border border-line-strong bg-secondary px-3 text-[13px] font-medium transition-colors hover:brightness-110"
+          className="hidden h-8 flex-none items-center gap-1.5 rounded-md border border-line-strong bg-secondary px-3 text-[13px] font-medium transition-colors hover:brightness-110 md:flex"
         >
           Open all
           <ArrowRight className="size-3.5" />

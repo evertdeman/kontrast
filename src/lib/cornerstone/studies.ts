@@ -12,13 +12,18 @@ export interface SeriesInfo {
   bytes: number
 }
 
+/** What the header says about who the patient is; empty when absent. */
+export interface PatientIdentity {
+  id: string
+  name: string
+  birthDate: string
+}
+
 export interface StudyInfo {
   studyUID: string
   description: string
   patient: string
-  patientId: string
-  /** Equal for studies of the same patient; null when the header can't identify one. */
-  patientKey: string | null
+  identity: PatientIdentity
   date: string
   modality: string
   accession: string
@@ -56,18 +61,15 @@ function formatDate(raw?: string): string {
   return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
 }
 
-/**
- * Studies are only matched when that is safe: IDs can repeat across hospitals
- * and names across people, so an ID must come with the same name, and a name
- * without an ID with the same birth date.
- */
-function patientKeyOf(tags: DicomTags): string | null {
-  const id = tags.patientId.trim()
-  const name = tags.patientName.replace(/\s+/g, ' ').trim().toUpperCase()
-  const birthDate = tags.summary.PatientBirthDate ?? ''
-  if (id) return JSON.stringify([id, name])
-  return name && birthDate ? JSON.stringify([id, name, birthDate]) : null
+function patientOf(tags: DicomTags): PatientIdentity {
+  return {
+    id: tags.patientId.trim(),
+    name: tags.patientName.replace(/\s+/g, ' ').trim(),
+    birthDate: (tags.summary.PatientBirthDate ?? '').trim(),
+  }
 }
+
+const identifiers = (identity: PatientIdentity) => Object.values(identity).filter(Boolean).length
 
 export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
   const studies = new Map<string, StudyInfo>()
@@ -83,9 +85,8 @@ export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
       studies.set(studyKey, {
         studyUID: studyKey,
         description: tags.studyDescription || NO_STUDY_DESCRIPTION,
-        patient: tags.patientName || ANONYMOUS,
-        patientId: tags.patientId.trim(),
-        patientKey: patientKeyOf(tags),
+        patient: ANONYMOUS,
+        identity: { id: '', name: '', birthDate: '' },
         date: formatDate(tags.studyDate),
         modality: tags.modality || '—',
         accession: tags.accession || '',
@@ -94,6 +95,14 @@ export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
         bytes: 0,
         format: tags.format,
       })
+    }
+
+    // Some files, such as secondary captures, can lack patient tags the others have.
+    const study = studies.get(studyKey)!
+    const identity = patientOf(tags)
+    if (identifiers(identity) > identifiers(study.identity)) {
+      study.identity = identity
+      study.patient = identity.name || ANONYMOUS
     }
 
     if (!seriesMap.has(seriesKey)) {
@@ -106,7 +115,7 @@ export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
         bytes: 0,
       }
       seriesMap.set(seriesKey, { info, instances: [] })
-      studies.get(studyKey)!.series.push(info)
+      study.series.push(info)
     }
     seriesMap.get(seriesKey)!.instances.push(instance)
   })
@@ -131,11 +140,28 @@ export function groupIntoStudies(instances: RegisteredInstance[]): StudyInfo[] {
 }
 
 /** Whether a study says who the patient is, by name or ID. */
-export const namesPatient = (study: StudyInfo): boolean =>
-  study.patientKey !== null || study.patient !== ANONYMOUS
+export const namesPatient = ({ identity }: StudyInfo): boolean => !!(identity.id || identity.name)
+
+/**
+ * A key shared by studies that may be of the same patient, or null if a study
+ * can't be matched. IDs repeat across hospitals and names across people, so
+ * one identifier is never enough: two must agree.
+ */
+function matchKey({ id, name, birthDate }: PatientIdentity): string | null {
+  const normalized = name.toUpperCase()
+  if (id && name) return JSON.stringify([id, normalized])
+  return birthDate && (id || name) ? JSON.stringify([id, normalized, birthDate]) : null
+}
 
 /** Group studies by patient, in the order they were opened; unidentified studies go last. */
 export function groupByPatient(studies: StudyInfo[]): PatientInfo[] {
+  const birthDates = new Map<string, Set<string>>()
+  for (const { identity } of studies) {
+    const key = matchKey(identity)
+    if (!key || !identity.birthDate) continue
+    birthDates.set(key, (birthDates.get(key) ?? new Set()).add(identity.birthDate))
+  }
+
   const patients = new Map<string, PatientInfo>()
   const unidentified: StudyInfo[] = []
 
@@ -144,15 +170,20 @@ export function groupByPatient(studies: StudyInfo[]): PatientInfo[] {
       unidentified.push(study)
       continue
     }
-    // A name alone is not enough to match on, so such a study stands by itself.
-    const key = study.patientKey ?? `study:${study.studyUID}`
+    const { birthDate } = study.identity
+    let key = matchKey(study.identity)
+    // Different birth dates mean different people, such as placeholder IDs and
+    // names. A study without one could then be either's, so it stands by itself.
+    if (key && (birthDates.get(key)?.size ?? 0) > 1) key = birthDate ? `${key}:${birthDate}` : null
+    key ??= `study:${study.studyUID}`
+
     const patient = patients.get(key)
     if (patient) patient.studies.push(study)
     else {
       patients.set(key, {
         key,
         name: study.patient,
-        id: study.patientId,
+        id: study.identity.id,
         identified: true,
         studies: [study],
       })

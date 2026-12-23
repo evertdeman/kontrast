@@ -150,6 +150,14 @@ test.describe('with several studies of one patient open', () => {
     }
   })
 
+  test('small screens, which have no series list, only open one study at a time', async ({ page }) => {
+    const openAll = page.getByRole('button', { name: /^Open all/ })
+    await expect(openAll).toHaveCount(2)
+    await page.setViewportSize({ width: 420, height: 900 })
+    await expect(openAll).toHaveCount(0)
+    await expect(openButtons(page)).toHaveCount(3)
+  })
+
   test('opening one study shows only that study', async ({ page }) => {
     await openViewer(page, studyRow(page, 'Followup Fiona').filter({ hasText: 'CT baseline' }))
     const rail = page.getByRole('complementary', { name: 'Series' })

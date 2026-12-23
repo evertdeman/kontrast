@@ -20,7 +20,7 @@ export function SeriesRail({ studies, active, onSelect }: SeriesRailProps) {
   const [filter, setFilter] = useState('')
 
   // Studies opened together always belong to the same patient.
-  const { patient, patientId } = studies[0]
+  const { patient, identity } = studies[0]
   const filterLabel = studies.length > 1 ? 'Filter studies and series' : 'Filter series'
 
   const visible = useMemo(() => {
@@ -68,7 +68,7 @@ export function SeriesRail({ studies, active, onSelect }: SeriesRailProps) {
             </h2>
             <span className="truncate font-mono text-[11px] text-muted-foreground">
               {[
-                patientId !== patient && patientId,
+                identity.id !== patient && identity.id,
                 `${studies.length} ${studies.length === 1 ? 'study' : 'studies'}`,
               ]
                 .filter(Boolean)

@@ -125,6 +125,7 @@ describe('groupByPatient', () => {
     groupByPatient(
       groupIntoStudies(studies.map((t, i) => instance(`${i}`, { studyUID: `${i}`, ...t }))),
     )
+  const born = (PatientBirthDate: string) => ({ summary: { PatientBirthDate } })
   const uids = (patients: ReturnType<typeof group>) =>
     patients.map((p) => p.studies.map((s) => s.studyUID))
 
@@ -149,10 +150,43 @@ describe('groupByPatient', () => {
   })
 
   test('without an ID, matches on name and birth date but not on name alone', () => {
-    const born = (PatientBirthDate: string) => ({ patientId: '', summary: { PatientBirthDate } })
-    expect(group(born('19800101'), born('19800101'))).toHaveLength(1)
-    expect(group(born('19800101'), born('19900101'))).toHaveLength(2)
+    const noId = (birthDate: string) => ({ patientId: '', ...born(birthDate) })
+    expect(group(noId('19800101'), noId('19800101'))).toHaveLength(1)
+    expect(group(noId('19800101'), noId('19900101'))).toHaveLength(2)
     expect(group({ patientId: '' }, { patientId: '' })).toHaveLength(2)
+  })
+
+  test('without a name, matches on ID and birth date but not on ID alone', () => {
+    const nameless = { patientId: '1', patientName: '' }
+    expect(group(nameless, nameless)).toHaveLength(2)
+    const dated = { ...nameless, ...born('19800101') }
+    expect(group(dated, dated)).toHaveLength(1)
+  })
+
+  test('keeps patients apart when their birth dates differ, in any order', () => {
+    const [a, b, unknown] = [born('19500101'), born('20100101'), {}]
+    expect(uids(group(a, b, a))).toEqual([['0', '2'], ['1']])
+    // Without a birth date the study could be either patient's.
+    expect(group(a, b, unknown)).toHaveLength(3)
+    expect(group(unknown, a, b)).toHaveLength(3)
+  })
+
+  test('a missing birth date does not split a patient', () => {
+    expect(group({}, born('19800101'), born('19800101'))).toHaveLength(1)
+  })
+
+  test('identifies the patient even if the first file lacks patient tags', () => {
+    const untagged = { patientId: '', patientName: '' }
+    const [patient, ...others] = groupByPatient(
+      groupIntoStudies([
+        instance('capture', { studyUID: 'a', seriesUID: 'x', ...untagged }),
+        instance('slice', { studyUID: 'a' }),
+        instance('other', { studyUID: 'b' }),
+      ]),
+    )
+    expect(others).toEqual([])
+    expect(patient).toMatchObject({ name: 'Doe Jane', id: 'PID-1' })
+    expect(patient.studies).toHaveLength(2)
   })
 
   test('collects studies without patient details last', () => {
