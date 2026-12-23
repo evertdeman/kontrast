@@ -44,7 +44,7 @@ export async function openFiles(page: Page, paths: string[]) {
 }
 
 /** The section of the studies table for the patient whose name, ID or studies contain `text`. */
-export const patientSection = (page: Page, text: string | RegExp): Locator =>
+const patientSection = (page: Page, text: string | RegExp): Locator =>
   page.locator('main section').filter({ hasText: text })
 
 /** The study rows of the patient whose name, ID or studies contain `text`. */
@@ -56,6 +56,12 @@ export function studyRow(page: Page, text: string | RegExp): Locator {
 
 export async function studyAction(page: Page, row: Locator, item: string | RegExp) {
   await row.getByRole('button', { name: 'Study actions' }).click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
+/** Choose an action for all studies of the patient whose section contains `text`. */
+export async function patientAction(page: Page, text: string | RegExp, item: string | RegExp) {
+  await patientSection(page, text).getByRole('button', { name: /^Actions for all studies/ }).click()
   await page.getByRole('menuitem', { name: item }).click()
 }
 

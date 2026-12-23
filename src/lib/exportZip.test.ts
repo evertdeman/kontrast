@@ -11,8 +11,15 @@ import {
   writeAnonymizedZip,
   writeEditedZip,
   writeFilesZip,
+  type ExportStudy,
   type ZipSink,
 } from './exportZip'
+
+/** A study holding these files, one list per series. */
+const study = (...series: File[][]): ExportStudy => ({
+  description: 'Head',
+  series: series.map((files, i) => ({ seriesUID: `s${i}`, description: 'Axial', files })),
+})
 
 function dicomFile(name: string, sopInstanceUid: string): File {
   const bytes = buildDicom({
@@ -53,8 +60,13 @@ describe('namedEntries', () => {
   test('keeps file names, in one numbered folder per series, and avoids clashes', () => {
     const f = (name: string) => new File([], name)
     const entries = namedEntries([
-      { seriesUID: 'a', description: 'Axial T1/post', files: [f('IM0001.dcm'), f('IM0001.dcm'), f('IM0002')] },
-      { seriesUID: 'b', description: '', files: [f('IM0001')] },
+      {
+        description: 'Head',
+        series: [
+          { seriesUID: 'a', description: 'Axial T1/post', files: [f('IM0001.dcm'), f('IM0001.dcm'), f('IM0002')] },
+          { seriesUID: 'b', description: '', files: [f('IM0001')] },
+        ],
+      },
     ])
     expect(entries.map((e) => [e.path, e.seriesUID])).toEqual([
       ['01 Axial T1_post/IM0001.dcm', 'a'],
@@ -63,6 +75,12 @@ describe('namedEntries', () => {
       ['02 Series/IM0001', 'b'],
     ])
   })
+
+  test('puts several studies in a folder each', () => {
+    const file = new File([], 'IM0001')
+    const entries = namedEntries([study([file]), { ...study([file]), description: '' }])
+    expect(entries.map((e) => e.path)).toEqual(['01 Head/01 Axial/IM0001', '02 Study/01 Axial/IM0001'])
+  })
 })
 
 describe('writeEditedZip', () => {
@@ -70,7 +88,7 @@ describe('writeEditedZip', () => {
     const { sink, entries } = memorySink()
     const tag = resolveTag('PatientName')!
     const result = await writeEditedZip(
-      [{ seriesUID: 's', description: 'Axial', files: [dicomFile('IM0001.dcm', '1.2.826.0.1.10')] }],
+      [study([dicomFile('IM0001.dcm', '1.2.826.0.1.10')])],
       [{ tag, action: 'set', value: 'Test^Patient', seriesUID: null }],
       { newUids: false },
       sink,
@@ -85,9 +103,9 @@ describe('writeEditedZip', () => {
 describe('copies opened in Kontrast', () => {
   test('anonymised and edited copies are remembered as such; originals are not', async () => {
     const original = dicomFile('IM0001.dcm', '1.2.826.0.1.10')
-    const anonymised = await anonymizeFiles([[original]])
+    const anonymised = await anonymizeFiles([study([original])])
     const edited = await editFiles(
-      [{ seriesUID: 's', description: 'Axial', files: [original] }],
+      [study([original])],
       [{ tag: resolveTag('PatientName')!, action: 'set', value: 'X', seriesUID: null }],
       { newUids: true },
     )
@@ -102,7 +120,7 @@ describe('copies opened in Kontrast', () => {
   test('can be saved as a zip again, unchanged', async () => {
     const { sink, entries } = memorySink()
     const file = dicomFile('0001.dcm', '1.2.826.0.1.10')
-    await writeFilesZip([{ seriesUID: 's', description: 'Axial', files: [file] }], sink)
+    await writeFilesZip([study([file])], sink)
     expect(entries()['01 Axial/0001.dcm']).toEqual(new Uint8Array(await file.arrayBuffer()))
   })
 })
@@ -113,8 +131,10 @@ describe('writeAnonymizedZip', () => {
     const progress = vi.fn()
     const result = await writeAnonymizedZip(
       [
-        [dicomFile('Doe_Jane_1.dcm', '1.2.826.0.1.10'), dicomFile('Doe_Jane_2.dcm', '1.2.826.0.1.11')],
-        [dicomFile('Doe_Jane_3.dcm', '1.2.826.0.1.12')],
+        study(
+          [dicomFile('Doe_Jane_1.dcm', '1.2.826.0.1.10'), dicomFile('Doe_Jane_2.dcm', '1.2.826.0.1.11')],
+          [dicomFile('Doe_Jane_3.dcm', '1.2.826.0.1.12')],
+        ),
       ],
       sink,
       { onProgress: progress },
@@ -137,10 +157,39 @@ describe('writeAnonymizedZip', () => {
     expect(other.string('x0020000d')).toBe(ds.string('x0020000d'))
   })
 
+  test('keeps several studies together: one code, and the same interval between them', async () => {
+    const { sink, entries } = memorySink()
+    const dated = (date: string, studyUid: string) =>
+      new File(
+        [
+          buildDicom({
+            '00080020': ['DA', date],
+            '00100010': ['PN', 'Doe^Jane'],
+            '00100020': ['LO', 'PID-1'],
+            '0020000D': ['UI', studyUid],
+            '7FE00010': ['OW', new Uint8Array(8)],
+          }) as Uint8Array<ArrayBuffer>,
+        ],
+        'Doe_Jane.dcm',
+      )
+    await writeAnonymizedZip(
+      [study([dated('20240131', '1.2.826.0.1.1')]), study([dated('20240110', '1.2.826.0.1.2')])],
+      sink,
+      { options: { dates: 'shift', dateOffsetDays: 5 } },
+    )
+    const files = entries()
+    expect(Object.keys(files)).toEqual(['study-01/series-01/0001.dcm', 'study-02/series-01/0001.dcm'])
+    const [first, second] = Object.values(files).map((bytes) => dicomParser.parseDicom(bytes))
+    expect(first.string('x00100020')).toMatch(/^ANON-/)
+    expect(second.string('x00100020')).toBe(first.string('x00100020'))
+    expect([first, second].map((ds) => ds.string('x00080020'))).toEqual(['20240205', '20240115'])
+    expect(second.string('x0020000d')).not.toBe(first.string('x0020000d'))
+  })
+
   test('leaves out files that cannot be anonymised', async () => {
     const { sink, entries } = memorySink()
     const result = await writeAnonymizedZip(
-      [[new File(['not dicom'], 'notes.txt'), dicomFile('a.dcm', '1.2.826.0.1.10')]],
+      [study([new File(['not dicom'], 'notes.txt'), dicomFile('a.dcm', '1.2.826.0.1.10')])],
       sink,
     )
     expect(result).toEqual({ written: 1, failed: 1 })
@@ -149,7 +198,7 @@ describe('writeAnonymizedZip', () => {
 
   test('fails, and discards the output, when no file can be anonymised', async () => {
     const { sink } = memorySink()
-    await expect(writeAnonymizedZip([[new File(['x'], 'x.txt')]], sink)).rejects.toThrow(
+    await expect(writeAnonymizedZip([study([new File(['x'], 'x.txt')])], sink)).rejects.toThrow(
       'None of the files',
     )
     expect(sink.abort).toHaveBeenCalledOnce()
@@ -159,7 +208,7 @@ describe('writeAnonymizedZip', () => {
   test('refuses more files than a zip can hold', async () => {
     const { sink } = memorySink()
     const files = Array.from({ length: 0x10000 }, () => new File([], 'x.dcm'))
-    await expect(writeAnonymizedZip([files], sink)).rejects.toThrow('at most')
+    await expect(writeAnonymizedZip([study(files)], sink)).rejects.toThrow('at most')
     expect(sink.write).not.toHaveBeenCalled()
   })
 
@@ -169,7 +218,7 @@ describe('writeAnonymizedZip', () => {
       [buildDicom({ '00080020': ['DA', '20240131'], '7FE00010': ['OW', new Uint8Array(8)] }) as Uint8Array<ArrayBuffer>],
       'a.dcm',
     )
-    await writeAnonymizedZip([[file]], sink, { options: { dates: 'keep' } })
+    await writeAnonymizedZip([study([file])], sink, { options: { dates: 'keep' } })
     const ds = dicomParser.parseDicom(entries()['series-01/0001.dcm'])
     expect(ds.string('x00080020')).toBe('20240131')
   })
@@ -177,7 +226,7 @@ describe('writeAnonymizedZip', () => {
   test('reports the original error even if discarding the output fails', async () => {
     const { sink } = memorySink()
     sink.abort.mockRejectedValueOnce(new Error('disk gone'))
-    await expect(writeAnonymizedZip([[new File(['x'], 'x.txt')]], sink)).rejects.toThrow(
+    await expect(writeAnonymizedZip([study([new File(['x'], 'x.txt')])], sink)).rejects.toThrow(
       'None of the files',
     )
   })
@@ -186,7 +235,7 @@ describe('writeAnonymizedZip', () => {
     const { sink } = memorySink()
     const controller = new AbortController()
     const files = [dicomFile('a.dcm', '1.2.826.0.1.10'), dicomFile('b.dcm', '1.2.826.0.1.11')]
-    const result = writeAnonymizedZip([files], sink, {
+    const result = writeAnonymizedZip([study(files)], sink, {
       signal: controller.signal,
       onProgress: () => controller.abort(),
     })

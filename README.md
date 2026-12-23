@@ -43,13 +43,14 @@ Kontrast is a DICOM viewer that runs entirely in your browser. Drop in a folder,
 **Anonymising**
 
 - Removes identifying details from the headers, following the DICOM Basic Application Level Confidentiality Profile (PS3.15 Annex E), and replaces UIDs consistently across the study
+- Anonymise one study, or all of a patient's studies together, so they keep the same code and the time between them
 - Dates can be shifted by a random number of days (keeping intervals), removed or kept; age, sex, height and weight can be kept
 - Save the result as a zip, or open it in Kontrast to check it first
 - Warns about images that may have text burned into the pixels, which header anonymisation does not remove
 
 **Editing for testing**
 
-- Set, add or remove tags across a study or one series, to make test data for your own software
+- Set, add or remove tags across all of a patient's studies, one study or one series, to make test data for your own software
 - Values that break the standard are allowed, with a warning; copies get new UIDs by default so they can't be mistaken for the originals
 
 ### Keyboard shortcuts

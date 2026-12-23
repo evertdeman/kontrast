@@ -12,9 +12,9 @@ import {
 } from '@/components/ui/dialog'
 import { ProgressBar } from '@/components/ProgressBar'
 import { getImageFile, getImageTags } from '@/lib/cornerstone/loadDicom'
-import { studyFiles } from '@/lib/cornerstone/studyFiles'
+import { exportName, studyFiles } from '@/lib/cornerstone/studyFiles'
 import type { StudyInfo } from '@/lib/cornerstone/studies'
-import { cn } from '@/lib/utils'
+import { cn, plural } from '@/lib/utils'
 import {
   DEFAULT_OPTIONS,
   mayHaveBurnedInText,
@@ -29,27 +29,21 @@ import {
 } from '@/lib/exportZip'
 
 interface AnonymizeDialogProps {
-  /** The study to anonymise; the dialog is open while this is set. */
-  study: StudyInfo | null
+  /** The studies to anonymise, all of one patient; the dialog is open while this is set. */
+  studies: StudyInfo[] | null
   onClose: () => void
   /** Open the anonymised copies in this session. */
   onOpenFiles: (files: File[]) => void
 }
 
-
-function countBurnedInRisk(study: StudyInfo): number {
+function countBurnedInRisk(studies: StudyInfo[]): number {
   const files = new Map<File, boolean>()
-  for (const imageId of study.series.flatMap((s) => s.imageIds)) {
+  for (const imageId of studies.flatMap((study) => study.series.flatMap((s) => s.imageIds))) {
     const file = getImageFile(imageId)
     const tags = getImageTags(imageId)
     if (file && tags && !files.has(file)) files.set(file, mayHaveBurnedInText(tags))
   }
   return [...files.values()].filter(Boolean).length
-}
-
-function zipName(study: StudyInfo): string {
-  const modality = study.modality.toLowerCase().replace(/[^a-z0-9]/g, '')
-  return `anonymised-${modality ? `${modality}-` : ''}study.zip`
 }
 
 const DATE_CHOICES: { value: AnonymizeOptions['dates']; label: string; help: string }[] = [
@@ -72,13 +66,12 @@ const KEEP_CHOICES: { key: 'keepAge' | 'keepSex' | 'keepSizeAndWeight'; label: s
   { key: 'keepSizeAndWeight', label: 'Height and weight' },
 ]
 
-const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
-
-export function AnonymizeDialog({ study: requested, onClose, onOpenFiles }: AnonymizeDialogProps) {
-  // Keep showing the last study while the dialog animates closed.
-  const [lastStudy, setLastStudy] = useState(requested)
-  if (requested && requested !== lastStudy) setLastStudy(requested)
-  const study = requested ?? lastStudy
+export function AnonymizeDialog({ studies: requested, onClose, onOpenFiles }: AnonymizeDialogProps) {
+  // Keep showing the last studies while the dialog animates closed.
+  const [lastStudies, setLastStudies] = useState(requested)
+  if (requested && requested !== lastStudies) setLastStudies(requested)
+  const studies = requested ?? lastStudies
+  const several = (studies?.length ?? 0) > 1
 
   const [options, setOptions] = useState<AnonymizeOptions>(DEFAULT_OPTIONS)
   const [output, setOutput] = useState<'zip' | 'open'>('zip')
@@ -86,22 +79,22 @@ export function AnonymizeDialog({ study: requested, onClose, onOpenFiles }: Anon
   const controller = useRef<AbortController | null>(null)
   const running = progress !== null
 
-  const files = useMemo(() => (study ? studyFiles(study).map((s) => s.files) : []), [study])
-  const fileCount = files.reduce((n, f) => n + f.length, 0)
-  const burnedIn = useMemo(() => (study ? countBurnedInRisk(study) : 0), [study])
+  const exported = useMemo(() => (studies ?? []).map(studyFiles), [studies])
+  const fileCount = exported.flatMap((s) => s.series).reduce((n, s) => n + s.files.length, 0)
+  const burnedIn = useMemo(() => countBurnedInRisk(studies ?? []), [studies])
 
   // Stop a running export if the dialog goes away, e.g. when the session is cleared.
   useEffect(() => () => controller.current?.abort(), [])
 
   async function start() {
-    if (!study) return
+    if (!studies) return
     const leftOut = (failed: number) =>
       failed
         ? `${plural(failed, 'file')} could not be read and ${failed === 1 ? 'was' : 'were'} left out.`
         : undefined
     let sink
     if (output === 'zip') {
-      const fileName = zipName(study)
+      const fileName = exportName('anonymised', studies)
       try {
         // The save picker needs the click's user activation, so ask first.
         sink = (await pickFileSink(fileName)) ?? downloadSink(fileName)
@@ -121,19 +114,19 @@ export function AnonymizeDialog({ study: requested, onClose, onOpenFiles }: Anon
     }
     try {
       if (!sink) {
-        const { files: copies, failed } = await anonymizeFiles(files, callbacks)
+        const { files: copies, failed } = await anonymizeFiles(exported, callbacks)
         if (failed) toast.warning(leftOut(failed))
         onClose()
         onOpenFiles(copies)
         return
       }
-      const { written, failed } = await writeAnonymizedZip(files, sink, callbacks)
+      const { written, failed } = await writeAnonymizedZip(exported, sink, callbacks)
       toast.success(`Anonymised ${plural(written, 'file')}.`, { description: leftOut(failed) })
       onClose()
     } catch (err) {
       if (isAbortError(err)) return
       console.error(err)
-      toast.error('Could not anonymise this study.', {
+      toast.error(`Could not anonymise ${several ? 'these studies' : 'this study'}.`, {
         description: err instanceof Error ? err.message : undefined,
       })
     } finally {
@@ -158,21 +151,26 @@ export function AnonymizeDialog({ study: requested, onClose, onOpenFiles }: Anon
         onInteractOutside={(e) => running && e.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle>Anonymise study</DialogTitle>
+          <DialogTitle>{several ? 'Anonymise patient' : 'Anonymise study'}</DialogTitle>
           <DialogDescription>
-            Saves anonymised copies of the {plural(fileCount, 'file')} in this study as a zip.
-            Your original files are not changed, and nothing leaves this device.
+            Saves anonymised copies of the {plural(fileCount, 'file')} in{' '}
+            {several ? `the ${studies?.length} studies of ${studies?.[0].patient}` : 'this study'} as
+            a zip. Your original files are not changed, and nothing leaves this device.
           </DialogDescription>
         </DialogHeader>
 
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
-          <li>The patient’s name and ID are replaced with a random code, such as ANON-1A2B3C4D.</li>
+          <li>
+            The patient’s name and ID are replaced with a random code, such as ANON-1A2B3C4D
+            {several && ', the same one in every study'}.
+          </li>
           <li>
             Other patient details, descriptions, the institution, staff names and comments are
             removed.
           </li>
           <li>
-            UIDs are replaced consistently across the study, and private tags are removed.
+            UIDs are replaced consistently across the {several ? 'studies' : 'study'}, and
+            private tags are removed.
           </li>
         </ul>
 
@@ -253,7 +251,9 @@ export function AnonymizeDialog({ study: requested, onClose, onOpenFiles }: Anon
           <div className="flex gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             <TriangleAlert className="mt-0.5 size-4 flex-none text-amber-600 dark:text-amber-400" />
             <p>
-              {burnedIn === fileCount ? 'These images' : `${plural(burnedIn, 'image')} in this study`}{' '}
+              {burnedIn === fileCount
+                ? 'These images'
+                : `${plural(burnedIn, 'image')} in ${several ? 'these studies' : 'this study'}`}{' '}
               may have text burned into the pixels, as is common for ultrasound and screenshots.
               Only the header is anonymised, so check {burnedIn === 1 ? 'it' : 'them'} before
               sharing.
@@ -288,7 +288,7 @@ export function AnonymizeDialog({ study: requested, onClose, onOpenFiles }: Anon
             Cancel
           </Button>
           <Button onClick={start} disabled={running || fileCount === 0}>
-            {output === 'zip' ? 'Save zip' : 'Open copy'}
+            {output === 'zip' ? 'Save zip' : several ? 'Open copies' : 'Open copy'}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,6 +1,6 @@
 /**
- * Rewrite a study's files (anonymised or with edited tags) and stream them
- * into a zip, written to disk via the File System Access API where available,
+ * Rewrite the files of one or more studies (anonymised or with edited tags) and
+ * stream them into a zip, written to disk via the File System Access API where available,
  * or offered as a download.
  */
 import { Zip, ZipDeflate } from 'fflate'
@@ -105,26 +105,43 @@ async function writeZip(
 /**
  * Anonymise every file and write it to `sink` as a zip. Entries are named by
  * position (`series-01/0001.dcm`), since original file names can contain
- * patient names.
+ * patient names. Studies exported together share one anonymiser, so they still
+ * belong to one patient and the intervals between them are kept.
  */
 export function writeAnonymizedZip(
-  series: File[][],
+  studies: ExportStudy[],
   sink: ZipSink,
   { options, ...rest }: ExportOptions & { options?: Partial<AnonymizeOptions> } = {},
 ): Promise<ExportResult> {
   const anonymizer = createAnonymizer(options)
-  return writeZip(positionalEntries(series), (bytes) => anonymizer.anonymize(bytes), sink, rest)
+  return writeZip(positionalEntries(studies), (bytes) => anonymizer.anonymize(bytes), sink, rest)
 }
 
-function positionalEntries(series: File[][]): ExportEntry[] {
-  return series.flatMap((files, s) =>
-    files.map((file, i) => ({
-      path: `series-${pad(s + 1, 2)}/${pad(i + 1, 4)}.dcm`,
-      file,
-      seriesUID: '',
-    })),
+/** Puts each study in a folder of its own, unless there is only one. */
+function inStudyFolders(
+  studies: ExportStudy[],
+  folderOf: (study: ExportStudy, index: number) => string,
+  entriesOf: (series: ExportSeries[]) => ExportEntry[],
+): ExportEntry[] {
+  if (studies.length === 1) return entriesOf(studies[0].series)
+  return studies.flatMap((study, i) =>
+    entriesOf(study.series).map((e) => ({ ...e, path: `${folderOf(study, i)}/${e.path}` })),
   )
 }
+
+const positionalEntries = (studies: ExportStudy[]): ExportEntry[] =>
+  inStudyFolders(
+    studies,
+    (_, i) => `study-${pad(i + 1, 2)}`,
+    (series) =>
+      series.flatMap(({ seriesUID, files }, s) =>
+        files.map((file, i) => ({
+          path: `series-${pad(s + 1, 2)}/${pad(i + 1, 4)}.dcm`,
+          file,
+          seriesUID,
+        })),
+      ),
+  )
 
 /** How Kontrast made a copy it opened, so the copy can be downloaded again. */
 export type CopyKind = 'anonymised' | 'edited'
@@ -163,20 +180,20 @@ async function transformFiles(
 
 /** Anonymise files and return the results as new files. */
 export function anonymizeFiles(
-  series: File[][],
+  studies: ExportStudy[],
   { options, ...rest }: ExportOptions & { options?: Partial<AnonymizeOptions> } = {},
 ): Promise<{ files: File[]; failed: number }> {
   const anonymizer = createAnonymizer(options)
-  return transformFiles(positionalEntries(series), (bytes) => anonymizer.anonymize(bytes), 'anonymised', rest)
+  return transformFiles(positionalEntries(studies), (bytes) => anonymizer.anonymize(bytes), 'anonymised', rest)
 }
 
 /** Write files to `sink` as a zip as they are, in a folder per series. */
 export function writeFilesZip(
-  series: ExportSeries[],
+  studies: ExportStudy[],
   sink: ZipSink,
   rest: ExportOptions = {},
 ): Promise<ExportResult> {
-  return writeZip(namedEntries(series), (bytes) => bytes, sink, rest)
+  return writeZip(namedEntries(studies), (bytes) => bytes, sink, rest)
 }
 
 /** A series of a study, for naming its folder in an export. */
@@ -186,13 +203,29 @@ export interface ExportSeries {
   files: File[]
 }
 
+export interface ExportStudy {
+  description: string
+  series: ExportSeries[]
+}
+
+const folderName = (index: number, description: string, fallback: string) =>
+  `${pad(index + 1, 2)} ${description.replace(/[\\/:*?"<>|]+/g, '_').trim() || fallback}`
+
 /**
  * Entries that keep the original file names, in one folder per series
  * ("01 Axial/IM0001.dcm"). Clashing names in a folder get a number.
  */
-export function namedEntries(series: ExportSeries[]): ExportEntry[] {
+export function namedEntries(studies: ExportStudy[]): ExportEntry[] {
+  return inStudyFolders(
+    studies,
+    ({ description }, i) => folderName(i, description, 'Study'),
+    namedSeriesEntries,
+  )
+}
+
+function namedSeriesEntries(series: ExportSeries[]): ExportEntry[] {
   return series.flatMap(({ seriesUID, description, files }, s) => {
-    const folder = `${pad(s + 1, 2)} ${description.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Series'}`
+    const folder = folderName(s, description, 'Series')
     const used = new Map<string, number>()
     return files.map((file) => {
       const name = file.name || 'image.dcm'
@@ -206,25 +239,25 @@ export function namedEntries(series: ExportSeries[]): ExportEntry[] {
 
 /** Apply tag edits to every file and write them to `sink` as a zip. */
 export function writeEditedZip(
-  series: ExportSeries[],
+  studies: ExportStudy[],
   edits: TagEdit[],
   options: EditOptions,
   sink: ZipSink,
   rest: ExportOptions = {},
 ): Promise<ExportResult> {
   const editor = createTagEditor(edits, options)
-  return writeZip(namedEntries(series), (bytes, e) => editor.edit(bytes, e.seriesUID), sink, rest)
+  return writeZip(namedEntries(studies), (bytes, e) => editor.edit(bytes, e.seriesUID), sink, rest)
 }
 
 /** Apply tag edits and return the results as new files. */
 export function editFiles(
-  series: ExportSeries[],
+  studies: ExportStudy[],
   edits: TagEdit[],
   options: EditOptions,
   rest: ExportOptions = {},
 ): Promise<{ files: File[]; failed: number }> {
   const editor = createTagEditor(edits, options)
-  return transformFiles(namedEntries(series), (bytes, e) => editor.edit(bytes, e.seriesUID), 'edited', rest)
+  return transformFiles(namedEntries(studies), (bytes, e) => editor.edit(bytes, e.seriesUID), 'edited', rest)
 }
 
 /** Collects the zip in memory, then hands it to the browser as a download. */
