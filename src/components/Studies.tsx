@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
   Plus,
@@ -30,9 +30,8 @@ import { ProgressBar } from '@/components/ProgressBar'
 import { SeriesThumbnail } from '@/components/SeriesThumbnail'
 import { StudyDetailsDialog } from '@/components/StudyDetailsDialog'
 import { EditTagsDialog } from '@/components/EditTagsDialog'
-import { COPY_LABELS, copyKindOfStudy, studyFiles } from '@/lib/cornerstone/studyFiles'
+import { COPY_LABELS, copyKindOfStudy, exportName, studyFiles } from '@/lib/cornerstone/studyFiles'
 import {
-  copyKindOf,
   type CopyKind,
   downloadSink,
   isAbortError,
@@ -79,9 +78,9 @@ export function Studies({
 }: StudiesProps) {
   const patients = useMemo(() => groupByPatient(studies), [studies])
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const [anonymizing, setAnonymizing] = useState<StudyInfo | null>(null)
+  const [anonymizing, setAnonymizing] = useState<StudyInfo[] | null>(null)
   const [describing, setDescribing] = useState<StudyInfo | null>(null)
-  const [editing, setEditing] = useState<StudyInfo | null>(null)
+  const [editing, setEditing] = useState<StudyInfo[] | null>(null)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
 
   // Clearing throws away everything indexed so far, so ask first when there is something to lose.
@@ -105,10 +104,7 @@ export function Studies({
 
   /** Save a copy Kontrast made (anonymised or edited) as a zip again. */
   async function downloadStudy(study: StudyInfo) {
-    const series = studyFiles(study)
-    const kind = copyKindOf(series[0]?.files[0]) ?? 'kontrast'
-    const modality = study.modality.toLowerCase().replace(/[^a-z0-9]/g, '')
-    const fileName = `${kind}-${modality ? `${modality}-` : ''}study.zip`
+    const fileName = exportName(copyKindOfStudy(study) ?? 'kontrast', [study])
     let sink
     try {
       // The save picker needs the click's user activation, so ask first.
@@ -119,7 +115,7 @@ export function Studies({
     }
     const id = toast.loading('Saving the zip…')
     try {
-      const { written } = await writeFilesZip(series, sink)
+      const { written } = await writeFilesZip([studyFiles(study)], sink)
       toast.success(`Saved ${written.toLocaleString()} file${written === 1 ? '' : 's'}.`, { id })
     } catch (err) {
       console.error(err)
@@ -221,7 +217,12 @@ export function Studies({
               aria-label={patient.name}
               className="overflow-hidden rounded-xl border border-line-strong"
             >
-              <PatientHeader patient={patient} onOpenAll={() => openStudies(patient.studies)} />
+              <PatientHeader
+                patient={patient}
+                onOpenAll={() => openStudies(patient.studies)}
+                onAnonymize={() => setAnonymizing(patient.studies)}
+                onEditTags={() => setEditing(patient.studies)}
+              />
               <div className="overflow-x-auto">
                 <div className="min-w-[720px]">
                   <div
@@ -248,9 +249,9 @@ export function Studies({
                       onOpenSeries={(seriesUID) =>
                         onOpen([study], { studyUID: study.studyUID, seriesUID })
                       }
-                      onAnonymize={() => setAnonymizing(study)}
+                      onAnonymize={() => setAnonymizing([study])}
                       onShowDetails={() => setDescribing(study)}
-                      onEditTags={() => setEditing(study)}
+                      onEditTags={() => setEditing([study])}
                       copyKind={copyKindOfStudy(study)}
                       onDownload={isCopy(study) ? () => downloadStudy(study) : undefined}
                       onRemove={() => requestRemove(study)}
@@ -272,13 +273,13 @@ export function Studies({
       <SiteFooter newTab />
 
       <AnonymizeDialog
-        study={anonymizing}
+        studies={anonymizing}
         onClose={() => setAnonymizing(null)}
         onOpenFiles={onAddFiles}
       />
       <StudyDetailsDialog study={describing} onClose={() => setDescribing(null)} />
       <EditTagsDialog
-        study={editing}
+        studies={editing}
         onClose={() => setEditing(null)}
         onOpenFiles={onAddFiles}
       />
@@ -313,12 +314,37 @@ export function Studies({
   )
 }
 
+/** An overflow menu; its items open dialogs. */
+function ActionsMenu({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    // Not modal, so the dialogs these items open get focus cleanly.
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className="flex size-8 items-center justify-center rounded-md border border-line-strong text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground"
+        >
+          <Ellipsis className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-48">
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 function PatientHeader({
   patient,
   onOpenAll,
+  onAnonymize,
+  onEditTags,
 }: {
   patient: PatientInfo
   onOpenAll: () => void
+  onAnonymize: () => void
+  onEditTags: () => void
 }) {
   const count = patient.studies.length
   return (
@@ -341,18 +367,31 @@ function PatientHeader({
           {count} {count === 1 ? 'study' : 'studies'}
         </span>
       </div>
-      {/* Studies without patient details may belong to different people, and small
-          screens have no series list to switch studies with. */}
-      {patient.identified && (
-        <button
-          type="button"
-          onClick={onOpenAll}
-          aria-label={`Open all studies of ${patient.name}`}
-          className="hidden h-8 flex-none items-center gap-1.5 rounded-md border border-line-strong bg-secondary px-3 text-[13px] font-medium transition-colors hover:brightness-110 md:flex"
-        >
-          Open all
-          <ArrowRight className="size-3.5" />
-        </button>
+      {/* A single study has its own buttons, and studies without patient details may
+          belong to different people. */}
+      {patient.identified && count > 1 && (
+        <div className="flex flex-none items-center gap-2">
+          <ActionsMenu label={`Actions for all studies of ${patient.name}`}>
+            <DropdownMenuItem onSelect={onAnonymize}>
+              <VenetianMask />
+              Anonymise all studies…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onEditTags}>
+              <FilePen />
+              Edit tags in all studies…
+            </DropdownMenuItem>
+          </ActionsMenu>
+          {/* Small screens have no series list to switch studies with. */}
+          <button
+            type="button"
+            onClick={onOpenAll}
+            aria-label={`Open all studies of ${patient.name}`}
+            className="hidden h-8 items-center gap-1.5 rounded-md border border-line-strong bg-secondary px-3 text-[13px] font-medium transition-colors hover:brightness-110 md:flex"
+          >
+            Open all
+            <ArrowRight className="size-3.5" />
+          </button>
+        </div>
       )}
     </div>
   )
@@ -426,48 +465,36 @@ function StudyRow({
           {formatBytes(study.bytes)}
         </span>
         <div className="flex items-center gap-2 justify-self-end">
-          {/* Not modal, so the dialogs these items open get focus cleanly. */}
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="Study actions"
-                className="flex size-8 items-center justify-center rounded-md border border-line-strong text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground"
-              >
-                <Ellipsis className="size-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-48">
-              <DropdownMenuItem onSelect={onShowDetails}>
-                <Info />
-                Details
-              </DropdownMenuItem>
-              {/* Anonymise and edit rewrite DICOM headers; NIfTI is view-only. */}
-              {study.format !== 'nifti' && (
-                <>
-                  <DropdownMenuItem onSelect={onAnonymize}>
-                    <VenetianMask />
-                    Anonymise…
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={onEditTags}>
-                    <FilePen />
-                    Edit tags…
-                  </DropdownMenuItem>
-                </>
-              )}
-              {onDownload && (
-                <DropdownMenuItem onSelect={onDownload}>
-                  <Download />
-                  Download zip
+          <ActionsMenu label="Study actions">
+            <DropdownMenuItem onSelect={onShowDetails}>
+              <Info />
+              Details
+            </DropdownMenuItem>
+            {/* Anonymise and edit rewrite DICOM headers; NIfTI is view-only. */}
+            {study.format !== 'nifti' && (
+              <>
+                <DropdownMenuItem onSelect={onAnonymize}>
+                  <VenetianMask />
+                  Anonymise…
                 </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={onRemove}>
-                <ListX />
-                Remove from session
+                <DropdownMenuItem onSelect={onEditTags}>
+                  <FilePen />
+                  Edit tags…
+                </DropdownMenuItem>
+              </>
+            )}
+            {onDownload && (
+              <DropdownMenuItem onSelect={onDownload}>
+                <Download />
+                Download zip
               </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+              <ListX />
+              Remove from session
+            </DropdownMenuItem>
+          </ActionsMenu>
           <button
             type="button"
             onClick={onOpenStudy}

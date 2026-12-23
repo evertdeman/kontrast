@@ -118,7 +118,9 @@ test.describe('with several studies of one patient open', () => {
     await expect(page.locator('main section')).toHaveCount(2)
     await expect(studyRow(page, 'Followup Fiona')).toContainText(['MR follow-up', 'CT baseline'])
     await expect(studyRow(page, 'Other Oscar')).toContainText(['CT other'])
-    await expect(page.getByRole('button', { name: /^Open all studies of/ })).toHaveCount(2)
+    // A patient with one study has no buttons beyond those of the study.
+    await expect(page.getByRole('button', { name: /^Open all/ })).toHaveAccessibleName(/Fiona$/)
+    await expect(page.getByRole('button', { name: /^Actions for all/ })).toHaveAccessibleName(/Fiona$/)
   })
 
   test('opens all studies of a patient, and switches between them', async ({ page }) => {
@@ -152,7 +154,7 @@ test.describe('with several studies of one patient open', () => {
 
   test('small screens, which have no series list, only open one study at a time', async ({ page }) => {
     const openAll = page.getByRole('button', { name: /^Open all/ })
-    await expect(openAll).toHaveCount(2)
+    await expect(openAll).toHaveCount(1)
     await page.setViewportSize({ width: 420, height: 900 })
     await expect(openAll).toHaveCount(0)
     await expect(openButtons(page)).toHaveCount(3)
@@ -171,5 +173,5 @@ test('studies without patient details are listed together, but not opened togeth
   await expect(openButtons(page)).toHaveCount(2)
   await expect(page.locator('main section')).toHaveCount(1)
   await expect(page.getByRole('heading', { name: 'No patient details' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Open all/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(Open all|Actions for all)/ })).toHaveCount(0)
 })

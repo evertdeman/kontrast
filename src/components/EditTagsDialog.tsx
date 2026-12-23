@@ -11,9 +11,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { ProgressBar } from '@/components/ProgressBar'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { cn } from '@/lib/utils'
-import { studyFiles } from '@/lib/cornerstone/studyFiles'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { cn, plural } from '@/lib/utils'
+import { exportName, studyFiles } from '@/lib/cornerstone/studyFiles'
 import type { StudyInfo } from '@/lib/cornerstone/studies'
 import { readHeaderRows, type HeaderRow } from '@/lib/dicom/header'
 import {
@@ -34,8 +42,8 @@ import {
 } from '@/lib/exportZip'
 
 interface EditTagsDialogProps {
-  /** The study to edit; the dialog is open while this is set. */
-  study: StudyInfo | null
+  /** The studies to edit, all of one patient; the dialog is open while this is set. */
+  studies: StudyInfo[] | null
   onClose: () => void
   /** Open the edited copies in this session. */
   onOpenFiles: (files: File[]) => void
@@ -51,8 +59,8 @@ interface Rule {
 
 const newRule = (id: number): Rule => ({ id, input: '', action: 'set', value: '', seriesUID: null })
 
-
-const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
+const sameStudies = (a: StudyInfo[], b: StudyInfo[] | null) =>
+  a.length === b?.length && a.every((study, i) => study === b[i])
 
 /** Select values can't be empty, so "all series" needs a value of its own. */
 const ALL_SERIES = '__all__'
@@ -62,26 +70,27 @@ const selectClass = 'h-8 border-line-strong px-2.5 text-[13px]'
 const fieldClass =
   'h-8 rounded-md border border-line-strong bg-transparent px-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
 
-export function EditTagsDialog({ study: requested, onClose, onOpenFiles }: EditTagsDialogProps) {
+export function EditTagsDialog({ studies: requested, onClose, onOpenFiles }: EditTagsDialogProps) {
   const [rules, setRules] = useState<Rule[]>([newRule(0)])
   const [newUids, setNewUids] = useState(true)
   const [output, setOutput] = useState<'zip' | 'open'>('zip')
 
-  // Keep showing the last study while the dialog animates closed. Reopening the same
-  // study keeps its changes for another try.
-  const [lastStudy, setLastStudy] = useState(requested)
-  if (requested && requested !== lastStudy) {
-    setLastStudy(requested)
+  // Keep showing the last studies while the dialog animates closed. Reopening the same
+  // ones keeps their changes for another try.
+  const [studies, setStudies] = useState(requested)
+  if (requested && !sameStudies(requested, studies)) {
+    setStudies(requested)
     setRules([newRule(0)])
   }
-  const study = requested ?? lastStudy
+  const several = (studies?.length ?? 0) > 1
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const controller = useRef<AbortController | null>(null)
   const nextId = useRef(1)
   const keywordList = useId()
   const running = progress !== null
 
-  const series = useMemo(() => (study ? studyFiles(study) : []), [study])
+  const exported = useMemo(() => (studies ?? []).map(studyFiles), [studies])
+  const series = useMemo(() => exported.flatMap((s) => s.series), [exported])
   const fileCount = series.reduce((n, s) => n + s.files.length, 0)
   const keywords = useMemo(() => allKeywords(), [])
 
@@ -136,7 +145,7 @@ export function EditTagsDialog({ study: requested, onClose, onOpenFiles }: EditT
     setRules((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)))
 
   async function start() {
-    if (!study || !canRun) return
+    if (!studies || !canRun) return
     const abort = new AbortController()
     controller.current = abort
     const options = { newUids }
@@ -148,15 +157,14 @@ export function EditTagsDialog({ study: requested, onClose, onOpenFiles }: EditT
     try {
       if (output === 'open') {
         setProgress({ done: 0, total: fileCount })
-        const { files, failed } = await editFiles(series, edits, options, callbacks)
+        const { files, failed } = await editFiles(exported, edits, options, callbacks)
         if (failed) toast.warning(`${plural(failed, 'file')} could not be edited and ${failed === 1 ? 'was' : 'were'} left out.`)
         onClose()
         onOpenFiles(files)
         return
       }
 
-      const modality = study.modality.toLowerCase().replace(/[^a-z0-9]/g, '')
-      const fileName = `edited-${modality ? `${modality}-` : ''}study.zip`
+      const fileName = exportName('edited', studies)
       let sink
       try {
         // The save picker needs the click's user activation, so ask first.
@@ -166,7 +174,7 @@ export function EditTagsDialog({ study: requested, onClose, onOpenFiles }: EditT
         return
       }
       setProgress({ done: 0, total: fileCount })
-      const { written, failed } = await writeEditedZip(series, edits, options, sink, callbacks)
+      const { written, failed } = await writeEditedZip(exported, edits, options, sink, callbacks)
       toast.success(`Saved ${plural(written, 'edited file')}.`, {
         description: failed
           ? `${plural(failed, 'file')} could not be edited and ${failed === 1 ? 'was' : 'were'} left out.`
@@ -176,7 +184,7 @@ export function EditTagsDialog({ study: requested, onClose, onOpenFiles }: EditT
     } catch (err) {
       if (isAbortError(err)) return
       console.error(err)
-      toast.error('Could not edit this study.', {
+      toast.error(`Could not edit ${several ? 'these studies' : 'this study'}.`, {
         description: err instanceof Error ? err.message : undefined,
       })
     } finally {
@@ -203,8 +211,11 @@ export function EditTagsDialog({ study: requested, onClose, onOpenFiles }: EditT
         <DialogHeader>
           <DialogTitle>Edit tags</DialogTitle>
           <DialogDescription>
-            Makes edited copies of the {plural(fileCount, 'file')} in “{study?.description}”. Your
-            original files are not changed.
+            Makes edited copies of the {plural(fileCount, 'file')} in{' '}
+            {several
+              ? `the ${studies?.length} studies of ${studies?.[0].patient}`
+              : `“${studies?.[0].description}”`}
+            . Your original files are not changed.
           </DialogDescription>
         </DialogHeader>
 
@@ -267,11 +278,20 @@ export function EditTagsDialog({ study: requested, onClose, onOpenFiles }: EditT
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={ALL_SERIES}>All series</SelectItem>
-                    {study?.series.map((s) => (
-                      <SelectItem key={s.seriesUID} value={s.seriesUID}>
-                        {s.seriesNumber != null ? `#${s.seriesNumber} ` : ''}
-                        {s.description}
-                      </SelectItem>
+                    {studies?.map((study) => (
+                      <SelectGroup key={study.studyUID}>
+                        {several && (
+                          <SelectLabel>
+                            {study.description} · {study.date}
+                          </SelectLabel>
+                        )}
+                        {study.series.map((s) => (
+                          <SelectItem key={s.seriesUID} value={s.seriesUID}>
+                            {s.seriesNumber != null ? `#${s.seriesNumber} ` : ''}
+                            {s.description}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
                     ))}
                   </SelectContent>
                 </Select>
@@ -387,7 +407,7 @@ export function EditTagsDialog({ study: requested, onClose, onOpenFiles }: EditT
             Cancel
           </Button>
           <Button onClick={start} disabled={!canRun}>
-            {output === 'zip' ? 'Save zip' : 'Open copy'}
+            {output === 'zip' ? 'Save zip' : several ? 'Open copies' : 'Open copy'}
           </Button>
         </DialogFooter>
       </DialogContent>
