@@ -33,7 +33,7 @@ const edit = (input: string, value: string, extra: Partial<TagEdit> = {}): TagEd
   tag: tag(input),
   action: 'set',
   value,
-  seriesUID: null,
+  seriesKey: null,
   ...extra,
 })
 const parse = (bytes: ArrayBuffer) => dicomParser.parseDicom(new Uint8Array(bytes))
@@ -103,7 +103,7 @@ describe('createTagEditor', () => {
   })
 
   test('applies an edit only to its series', () => {
-    const editor = createTagEditor([edit('Modality', 'MR', { seriesUID: 'b' })], { newUids: false })
+    const editor = createTagEditor([edit('Modality', 'MR', { seriesKey: 'b' })], { newUids: false })
     expect(parse(editor.edit(file('1.2.3.10', 'a'), 'a')).string('x00080060')).toBe('CT')
     expect(parse(editor.edit(file('1.2.3.11', 'b'), 'b')).string('x00080060')).toBe('MR')
   })

@@ -24,7 +24,7 @@ export interface ExportEntry {
   /** Path inside the zip. */
   path: string
   file: File
-  seriesUID: string
+  seriesKey: string
 }
 
 interface ExportOptions {
@@ -134,11 +134,11 @@ const positionalEntries = (studies: ExportStudy[]): ExportEntry[] =>
     studies,
     (_, i) => `study-${pad(i + 1, 2)}`,
     (series) =>
-      series.flatMap(({ seriesUID, files }, s) =>
+      series.flatMap(({ seriesKey, files }, s) =>
         files.map((file, i) => ({
           path: `series-${pad(s + 1, 2)}/${pad(i + 1, 4)}.dcm`,
           file,
-          seriesUID,
+          seriesKey,
         })),
       ),
   )
@@ -198,7 +198,8 @@ export function writeFilesZip(
 
 /** A series of a study, for naming its folder in an export. */
 export interface ExportSeries {
-  seriesUID: string
+  /** Unique within the export; series UIDs may not be. */
+  seriesKey: string
   description: string
   files: File[]
 }
@@ -224,7 +225,7 @@ export function namedEntries(studies: ExportStudy[]): ExportEntry[] {
 }
 
 function namedSeriesEntries(series: ExportSeries[]): ExportEntry[] {
-  return series.flatMap(({ seriesUID, description, files }, s) => {
+  return series.flatMap(({ seriesKey, description, files }, s) => {
     const folder = folderName(s, description, 'Series')
     const used = new Map<string, number>()
     return files.map((file) => {
@@ -232,7 +233,7 @@ function namedSeriesEntries(series: ExportSeries[]): ExportEntry[] {
       const count = (used.get(name) ?? 0) + 1
       used.set(name, count)
       const unique = count === 1 ? name : name.replace(/(\.[^.]*)?$/, `-${count}$1`)
-      return { path: `${folder}/${unique}`, file, seriesUID }
+      return { path: `${folder}/${unique}`, file, seriesKey }
     })
   })
 }
@@ -246,7 +247,7 @@ export function writeEditedZip(
   rest: ExportOptions = {},
 ): Promise<ExportResult> {
   const editor = createTagEditor(edits, options)
-  return writeZip(namedEntries(studies), (bytes, e) => editor.edit(bytes, e.seriesUID), sink, rest)
+  return writeZip(namedEntries(studies), (bytes, e) => editor.edit(bytes, e.seriesKey), sink, rest)
 }
 
 /** Apply tag edits and return the results as new files. */
@@ -257,7 +258,7 @@ export function editFiles(
   rest: ExportOptions = {},
 ): Promise<{ files: File[]; failed: number }> {
   const editor = createTagEditor(edits, options)
-  return transformFiles(namedEntries(studies), (bytes, e) => editor.edit(bytes, e.seriesUID), 'edited', rest)
+  return transformFiles(namedEntries(studies), (bytes, e) => editor.edit(bytes, e.seriesKey), 'edited', rest)
 }
 
 /** Collects the zip in memory, then hands it to the browser as a download. */

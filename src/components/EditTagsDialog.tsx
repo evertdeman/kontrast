@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn, plural } from '@/lib/utils'
-import { exportName, studyFiles } from '@/lib/cornerstone/studyFiles'
+import { exportName, seriesKey, studyFiles } from '@/lib/cornerstone/studyFiles'
 import type { StudyInfo } from '@/lib/cornerstone/studies'
 import { readHeaderRows, type HeaderRow } from '@/lib/dicom/header'
 import {
@@ -54,10 +54,10 @@ interface Rule {
   input: string
   action: TagEdit['action']
   value: string
-  seriesUID: string | null
+  seriesKey: string | null
 }
 
-const newRule = (id: number): Rule => ({ id, input: '', action: 'set', value: '', seriesUID: null })
+const newRule = (id: number): Rule => ({ id, input: '', action: 'set', value: '', seriesKey: null })
 
 const sameStudies = (a: StudyInfo[], b: StudyInfo[] | null) =>
   a.length === b?.length && a.every((study, i) => study === b[i])
@@ -100,7 +100,7 @@ export function EditTagsDialog({ studies: requested, onClose, onOpenFiles }: Edi
   useEffect(() => {
     let cancelled = false
     Promise.all(
-      series.map(async (s) => [s.seriesUID, s.files[0] ? await readHeaderRows(s.files[0]) : []] as const),
+      series.map(async (s) => [s.seriesKey, s.files[0] ? await readHeaderRows(s.files[0]) : []] as const),
     )
       .then((entries) => !cancelled && setLoaded({ for: series, rows: new Map(entries) }))
       .catch(() => {})
@@ -118,22 +118,22 @@ export function EditTagsDialog({ studies: requested, onClose, onOpenFiles }: Edi
       ? []
       : !tag
         ? [{ level: 'error', message: 'Unknown tag. Use a keyword such as PatientName, or a number such as (0010,0010).' }]
-        : checkEdit({ tag, action: rule.action, value: rule.value, seriesUID: rule.seriesUID })
+        : checkEdit({ tag, action: rule.action, value: rule.value, seriesKey: rule.seriesKey })
     return { rule, tag, issues }
   })
   const edits: TagEdit[] = checked
     .filter((c): c is typeof c & { tag: ResolvedTag } => !!c.tag)
-    .map(({ rule, tag }) => ({ tag, action: rule.action, value: rule.value, seriesUID: rule.seriesUID }))
+    .map(({ rule, tag }) => ({ tag, action: rule.action, value: rule.value, seriesKey: rule.seriesKey }))
   const hasErrors = checked.some((c) => c.issues.some((i) => i.level === 'error'))
   const canRun = !running && edits.length > 0 && !hasErrors && fileCount > 0
 
   /** What a tag holds now in the series the rule covers. */
-  function currentValue(tag: ResolvedTag, seriesUID: string | null): string {
+  function currentValue(tag: ResolvedTag, key: string | null): string {
     const label = `(${tag.tag.slice(0, 4)},${tag.tag.slice(4)})`
-    const covered = seriesUID ? [seriesUID] : series.map((s) => s.seriesUID)
+    const covered = key ? [key] : series.map((s) => s.seriesKey)
     if (!headers) return '…'
     const values = covered.map(
-      (uid) => headers.get(uid)?.find((r) => r.depth === 0 && r.tag === label)?.value ?? null,
+      (k) => headers.get(k)?.find((r) => r.depth === 0 && r.tag === label)?.value ?? null,
     )
     const distinct = new Set(values.map((v) => v ?? '(not present)'))
     if (distinct.size > 1) return 'differs between series'
@@ -270,8 +270,8 @@ export function EditTagsDialog({ studies: requested, onClose, onOpenFiles }: Edi
                   className={cn(fieldClass, 'min-w-40 flex-[2] font-mono')}
                 />
                 <Select
-                  value={rule.seriesUID ?? ALL_SERIES}
-                  onValueChange={(uid) => update(rule.id, { seriesUID: uid === ALL_SERIES ? null : uid })}
+                  value={rule.seriesKey ?? ALL_SERIES}
+                  onValueChange={(key) => update(rule.id, { seriesKey: key === ALL_SERIES ? null : key })}
                 >
                   <SelectTrigger aria-label="Series" className={cn(selectClass, 'max-w-48')}>
                     <SelectValue />
@@ -286,7 +286,7 @@ export function EditTagsDialog({ studies: requested, onClose, onOpenFiles }: Edi
                           </SelectLabel>
                         )}
                         {study.series.map((s) => (
-                          <SelectItem key={s.seriesUID} value={s.seriesUID}>
+                          <SelectItem key={seriesKey(study, s)} value={seriesKey(study, s)}>
                             {s.seriesNumber != null ? `#${s.seriesNumber} ` : ''}
                             {s.description}
                           </SelectItem>
@@ -309,7 +309,7 @@ export function EditTagsDialog({ studies: requested, onClose, onOpenFiles }: Edi
               {tag && (
                 <p className="font-mono text-xs text-muted-foreground">
                   ({tag.tag.slice(0, 4)},{tag.tag.slice(4)}) {tag.keyword} · {tag.vr} · now:{' '}
-                  <span className="text-foreground">{currentValue(tag, rule.seriesUID)}</span>
+                  <span className="text-foreground">{currentValue(tag, rule.seriesKey)}</span>
                 </p>
               )}
               {issues.map((issue) => (
