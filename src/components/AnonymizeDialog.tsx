@@ -108,7 +108,8 @@ export function AnonymizeDialog({ studies: requested, onClose, onOpenFiles }: An
     controller.current = abort
     setProgress({ done: 0, total: fileCount })
     const callbacks = {
-      options,
+      // Some files, such as secondary captures, can lack the ID the others have.
+      options: { ...options, patientId: studies[0].identity.id },
       signal: abort.signal,
       onProgress: (done: number, total: number) => setProgress({ done, total }),
     }

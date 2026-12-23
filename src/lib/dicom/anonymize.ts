@@ -26,6 +26,8 @@ export interface AnonymizeOptions {
   keepSizeAndWeight: boolean
   /** Days to move dates by when shifting; random (±1 to 365) if omitted. */
   dateOffsetDays?: number
+  /** The ID to assume for files without one, so that they get the same code as the rest. */
+  patientId?: string
 }
 
 export const DEFAULT_OPTIONS: AnonymizeOptions = {
@@ -191,7 +193,7 @@ export function createAnonymizer(options: Partial<AnonymizeOptions> = {}): Anony
 
 
   const pseudonymFor = (dataset: DicomDataset) => {
-    const original = String(dataset[PATIENT_ID]?.Value?.[0] ?? '').trim()
+    const original = String(dataset[PATIENT_ID]?.Value?.[0] ?? '').trim() || (opts.patientId ?? '')
     let mapped = patientIds.get(original)
     if (!mapped) {
       mapped = `ANON-${randomHex(4).toUpperCase()}`

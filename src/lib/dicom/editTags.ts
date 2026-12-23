@@ -20,8 +20,8 @@ export interface TagEdit {
   action: 'set' | 'remove'
   /** Multiple values are separated by backslashes; ignored when removing. */
   value: string
-  /** Series to apply the edit to, by SeriesInstanceUID; null for the whole study. */
-  seriesUID: string | null
+  /** The series to apply the edit to, as passed to `TagEditor.edit`; null for all of them. */
+  seriesKey: string | null
 }
 
 export interface EditOptions {
@@ -169,20 +169,20 @@ const SOP_INSTANCE_UID = '00080018'
 const MEDIA_STORAGE_SOP_INSTANCE_UID = '00020003'
 
 export interface TagEditor {
-  /** Apply the edits that cover `seriesUID` to one Part 10 file. */
-  edit(file: ArrayBuffer, seriesUID: string): ArrayBuffer
+  /** Apply the edits that cover its series to one Part 10 file. */
+  edit(file: ArrayBuffer, seriesKey: string): ArrayBuffer
 }
 
 /** One editor per export, so new UIDs stay consistent across its files. */
 export function createTagEditor(edits: TagEdit[], { newUids }: EditOptions): TagEditor {
   const mapUid = createUidMapper()
   return {
-    edit(file, seriesUID) {
+    edit(file, seriesKey) {
       const { meta, dict } = DicomMessage.readFile(file)
       if (newUids) remapUids(dict, mapUid)
 
       for (const edit of edits) {
-        if (edit.seriesUID !== null && edit.seriesUID !== seriesUID) continue
+        if (edit.seriesKey !== null && edit.seriesKey !== seriesKey) continue
         if (edit.action === 'remove') delete dict[edit.tag.tag]
         else dict[edit.tag.tag] = toElement(dict[edit.tag.tag]?.vr ?? edit.tag.vr, edit.value)
       }

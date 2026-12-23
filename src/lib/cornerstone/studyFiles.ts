@@ -1,6 +1,6 @@
 /** The files behind a study: for exporting it, and whether Kontrast made them. */
 import { getImageFile } from '@/lib/cornerstone/loadDicom'
-import type { StudyInfo } from '@/lib/cornerstone/studies'
+import type { SeriesInfo, StudyInfo } from '@/lib/cornerstone/studies'
 import { copyKindOf, type CopyKind, type ExportStudy } from '@/lib/exportZip'
 
 export const COPY_LABELS: Record<CopyKind, string> = {
@@ -12,12 +12,16 @@ export const COPY_LABELS: Record<CopyKind, string> = {
 export const copyKindOfStudy = (study: StudyInfo): CopyKind | undefined =>
   copyKindOf(getImageFile(study.series[0]?.imageIds[0] ?? ''))
 
+/** Identifies a series among several studies, which can hold the same series UID. */
+export const seriesKey = (study: StudyInfo, series: SeriesInfo): string =>
+  `${study.studyUID}/${series.seriesUID}`
+
 /** Each series' files in display order; multi-frame files appear once. */
 export function studyFiles(study: StudyInfo): ExportStudy {
   return {
     description: study.description,
     series: study.series.map((s) => ({
-      seriesUID: s.seriesUID,
+      seriesKey: seriesKey(study, s),
       description: s.description,
       files: [...new Set(s.imageIds.map(getImageFile).filter((f): f is File => !!f))],
     })),

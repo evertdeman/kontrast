@@ -147,6 +147,38 @@ export function patientsZip(dir: string): string {
   return file
 }
 
+/**
+ * Two studies of one patient that use the same series UID, the first with a
+ * leading image that lacks patient details.
+ */
+export function awkwardPatientZip(dir: string): string {
+  const image = (study: number, instance: number, patient: DicomDataset) =>
+    buildDicom({
+      '00080016': ['UI', CT_IMAGE_STORAGE],
+      '00080018': ['UI', `1.2.826.0.1.3680043.99.70${study}.${instance}`],
+      '00080020': ['DA', `2024010${study}`],
+      '00080060': ['CS', 'CT'],
+      '00081030': ['LO', `Visit ${study}`],
+      '0008103E': ['LO', 'Axial'],
+      ...patient,
+      '0020000D': ['UI', `1.2.826.0.1.3680043.99.70${study}`],
+      '0020000E': ['UI', '1.2.826.0.1.3680043.99.799'],
+      '00200013': ['IS', String(instance)],
+      ...imagePixels(64, () => 500),
+    })
+  const patient: DicomDataset = { '00100010': ['PN', 'Awkward^Ada'], '00100020': ['LO', 'ADA-1'] }
+  const file = path.join(dir, 'awkward.zip')
+  writeFileSync(
+    file,
+    zipSync({
+      '1/IM1.dcm': image(1, 1, {}),
+      '1/IM2.dcm': image(1, 2, patient),
+      '2/IM1.dcm': image(2, 1, patient),
+    }),
+  )
+  return file
+}
+
 /** An axial NIfTI volume (identity sform) with a bright disk on every slice. */
 const brainNifti = () =>
   buildNifti({

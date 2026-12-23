@@ -18,7 +18,7 @@ import {
 /** A study holding these files, one list per series. */
 const study = (...series: File[][]): ExportStudy => ({
   description: 'Head',
-  series: series.map((files, i) => ({ seriesUID: `s${i}`, description: 'Axial', files })),
+  series: series.map((files, i) => ({ seriesKey: `s${i}`, description: 'Axial', files })),
 })
 
 function dicomFile(name: string, sopInstanceUid: string): File {
@@ -63,12 +63,12 @@ describe('namedEntries', () => {
       {
         description: 'Head',
         series: [
-          { seriesUID: 'a', description: 'Axial T1/post', files: [f('IM0001.dcm'), f('IM0001.dcm'), f('IM0002')] },
-          { seriesUID: 'b', description: '', files: [f('IM0001')] },
+          { seriesKey: 'a', description: 'Axial T1/post', files: [f('IM0001.dcm'), f('IM0001.dcm'), f('IM0002')] },
+          { seriesKey: 'b', description: '', files: [f('IM0001')] },
         ],
       },
     ])
-    expect(entries.map((e) => [e.path, e.seriesUID])).toEqual([
+    expect(entries.map((e) => [e.path, e.seriesKey])).toEqual([
       ['01 Axial T1_post/IM0001.dcm', 'a'],
       ['01 Axial T1_post/IM0001-2.dcm', 'a'],
       ['01 Axial T1_post/IM0002', 'a'],
@@ -89,7 +89,7 @@ describe('writeEditedZip', () => {
     const tag = resolveTag('PatientName')!
     const result = await writeEditedZip(
       [study([dicomFile('IM0001.dcm', '1.2.826.0.1.10')])],
-      [{ tag, action: 'set', value: 'Test^Patient', seriesUID: null }],
+      [{ tag, action: 'set', value: 'Test^Patient', seriesKey: null }],
       { newUids: false },
       sink,
     )
@@ -106,7 +106,7 @@ describe('copies opened in Kontrast', () => {
     const anonymised = await anonymizeFiles([study([original])])
     const edited = await editFiles(
       [study([original])],
-      [{ tag: resolveTag('PatientName')!, action: 'set', value: 'X', seriesUID: null }],
+      [{ tag: resolveTag('PatientName')!, action: 'set', value: 'X', seriesKey: null }],
       { newUids: true },
     )
     expect(anonymised.files).toHaveLength(1)
