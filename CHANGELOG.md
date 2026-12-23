@@ -1,3 +1,13 @@
+# [1.10.0](https://github.com/evertdeman/kontrast/compare/v1.9.0...v1.10.0) (2026-12-23)
+
+### Bug Fixes
+
+* group de-identified studies that share a distinctive patient ID ([a34385e](https://github.com/evertdeman/kontrast/commit/a34385ecfc309079cd185cd71178534cd03355e8))
+
+### Features
+
+* anonymise or edit all studies of a patient at once ([1961bd8](https://github.com/evertdeman/kontrast/commit/1961bd8364de0b4c45e1c486c9bc92efadc1dccd))
+
 # [1.9.0](https://github.com/evertdeman/kontrast/compare/v1.8.1...v1.9.0) (2026-12-23)
 
 ### Bug Fixes
