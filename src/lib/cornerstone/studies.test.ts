@@ -156,12 +156,30 @@ describe('groupByPatient', () => {
     expect(group({ patientId: '' }, { patientId: '' })).toHaveLength(2)
   })
 
-  test('without a name, matches on ID and birth date but not on ID alone', () => {
+  test('without a name, matches on a short ID only if the birth date matches too', () => {
     const nameless = { patientId: '1', patientName: '' }
     expect(group(nameless, nameless)).toHaveLength(2)
     const dated = { ...nameless, ...born('19800101') }
     expect(group(dated, dated)).toHaveLength(1)
   })
+
+  test.each(['a024f8a6f8d3cd6535770dbe5e638a02', 'ProstateX-0001'])(
+    'without a name, matches on the distinctive ID %s, unless the birth dates differ',
+    (patientId) => {
+      const coded = { patientId, patientName: '' }
+      expect(group(coded, coded)).toHaveLength(1)
+      expect(group(coded, { ...coded, ...born('19800101') })).toHaveLength(1)
+      expect(group({ ...coded, ...born('19500101') }, { ...coded, ...born('19800101') })).toHaveLength(2)
+    },
+  )
+
+  test.each(['0', 'SUB-001', 'ANONYMOUS', '00000000'])(
+    'without a name, does not match on the ID %s alone',
+    (patientId) => {
+      const coded = { patientId, patientName: '' }
+      expect(group(coded, coded)).toHaveLength(2)
+    },
+  )
 
   test('keeps patients apart when their birth dates differ, in any order', () => {
     const [a, b, unknown] = [born('19500101'), born('20100101'), {}]
