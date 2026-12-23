@@ -42,74 +42,57 @@ test('README demo', async ({ page }) => {
   await page.addInitScript(showCursor)
   await page.goto('./')
   await page.mouse.move(900, 650)
-  await pause(1000)
+  await pause(700)
 
-  // Open the bundled sample study with one click.
+  // Open the bundled sample study with one click, and show its series.
   await clickOn(page.getByRole('button', { name: 'Open a sample study' }))
   await page.getByRole('button', { name: 'Open', exact: true }).waitFor()
-  await pause(1400)
-
-  // The study, with its series.
+  await pause(500)
   await clickOn(page.getByRole('button', { name: 'MR', exact: true }))
-  await pause(1400)
+  await pause(1100)
 
-  // Scroll through the slices and try a window preset.
+  // Scroll through the slices.
   await clickOn(page.getByRole('button', { name: 'Open', exact: true }))
   await page.locator('section[aria-label=Viewport] canvas').first().waitFor()
-  await pause(1000)
+  await pause(500)
   const view = (await page.locator('section[aria-label=Viewport]').boundingBox())!
   await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2, { steps: 15 })
   for (let i = 0; i < 20; i++) {
     await page.mouse.wheel(0, 100)
     await pause(70)
   }
-  await pause(600)
-  // Switch to the second series (FLAIR) to show the two-series study, then back.
+  await pause(400)
+  // Switch to the second series (FLAIR), and scroll to the same part of the brain.
   const rail = page.getByRole('complementary', { name: 'Series' })
   await clickOn(rail.getByRole('button', { name: /FLAIR/ }))
-  await pause(1300)
-  await clickOn(rail.getByRole('button', { name: /T1/ }))
-  await pause(1000)
+  await pause(400)
+  await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2, { steps: 15 })
+  for (let i = 0; i < 20; i++) {
+    await page.mouse.wheel(0, 100)
+    await pause(40)
+  }
+  await pause(700)
 
   // Search the full header.
   await page.keyboard.press('h')
-  await pause(700)
-  await page.getByRole('dialog').getByRole('textbox').pressSequentially('patient', { delay: 90 })
-  await pause(1400)
+  await pause(500)
+  await page.getByRole('dialog').getByRole('textbox').pressSequentially('patient', { delay: 80 })
+  await pause(1200)
   await page.keyboard.press('Escape')
-  await pause(600)
-
-  // Anonymise the study and open the copy.
-  await clickOn(page.getByRole('button', { name: 'Studies' }))
-  await pause(900)
-  await clickOn(page.getByRole('button', { name: 'Study actions' }))
-  await pause(700)
-  await clickOn(page.getByRole('menuitem', { name: 'Anonymise…' }))
-  await pause(1600)
-  await clickOn(page.getByRole('radio', { name: 'Open in Kontrast' }))
   await pause(400)
+
+  // Anonymise the study, and see the copy listed as a new patient.
+  await clickOn(page.getByRole('button', { name: 'Studies' }))
+  await pause(600)
+  await clickOn(page.getByRole('button', { name: 'Study actions' }))
+  await pause(500)
+  await clickOn(page.getByRole('menuitem', { name: 'Anonymise…' }))
+  await pause(1300)
+  await clickOn(page.getByRole('radio', { name: 'Open in Kontrast' }))
+  await pause(300)
   await clickOn(page.getByRole('button', { name: 'Open copy' }))
   await page.getByText('Anonymised copy').waitFor()
-  await pause(1200)
-
-  // Edit a tag for testing, and open the edited copy too.
-  const original = page.locator('main section').filter({ hasText: 'Kontrast Sample' }).locator('.grid').filter({ has: page.getByTitle('Show study details') })
-  await clickOn(original.getByRole('button', { name: 'Study actions' }))
-  await pause(600)
-  await clickOn(page.getByRole('menuitem', { name: 'Edit tags…' }))
-  await pause(1200)
-  const dialog = page.getByRole('dialog')
-  await clickOn(dialog.getByLabel('Tag'))
-  await dialog.getByLabel('Tag').pressSequentially('PatientName', { delay: 60 })
-  await pause(500)
-  await clickOn(dialog.getByLabel('New value'))
-  await dialog.getByLabel('New value').pressSequentially('Test^Patient', { delay: 60 })
-  await pause(900)
-  await clickOn(dialog.getByRole('radio', { name: 'Open in Kontrast' }))
-  await pause(400)
-  await clickOn(dialog.getByRole('button', { name: 'Open copy' }))
-  await page.getByText('Edited copy').waitFor()
-  await page.mouse.move(640, 650, { steps: 15 })
+  await page.mouse.move(640, 720, { steps: 15 })
   await pause(2500)
 
   await page.close()
