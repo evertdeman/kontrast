@@ -10,7 +10,12 @@ import {
   type IndexingProgress,
   type RegisteredInstance,
 } from '@/lib/cornerstone/loadDicom'
-import { groupIntoStudies, type SeriesRef, type StudyInfo } from '@/lib/cornerstone/studies'
+import {
+  groupIntoStudies,
+  type SeriesInfo,
+  type SeriesRef,
+  type StudyInfo,
+} from '@/lib/cornerstone/studies'
 import { expandArchives, loadSampleFiles } from '@/lib/files'
 
 /**
@@ -31,7 +36,7 @@ type View = 'studies' | 'viewer'
 export default function Workspace({ entry, onExit }: WorkspaceProps) {
   const [view, setView] = useState<View>('studies')
   const [registered, setRegistered] = useState<RegisteredInstance[]>([])
-  const [studies, setStudies] = useState<StudyInfo[]>([])
+  const studies = useMemo(() => groupIntoStudies(registered), [registered])
   /** The studies open in the viewer, and the series it starts on. */
   const [active, setActive] = useState<{
     studyUIDs: string[]
@@ -74,9 +79,8 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
           if (!append && registered.length === 0) onExit()
           return
         }
-        const all = append ? [...registered, ...instances] : instances
-        setRegistered(all)
-        setStudies(groupIntoStudies(all))
+        // Not `registered`: something may have been removed while these were indexed.
+        setRegistered((current) => (append ? [...current, ...instances] : instances))
         const images = instances.reduce((n, inst) => n + inst.imageIds.length, 0)
         toast.success(`Indexed ${images} image${images === 1 ? '' : 's'}.`, {
           description: skippedNote,
@@ -130,17 +134,12 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [hasSession])
 
-  const removeStudy = useCallback(
-    (study: StudyInfo) => {
-      const imageIds = new Set(study.series.flatMap((s) => s.imageIds))
-      releaseImages([...imageIds])
-      const remaining = registered.filter((inst) => !imageIds.has(inst.imageIds[0]))
-      setRegistered(remaining)
-      setStudies(groupIntoStudies(remaining))
-      toast.success(`Removed “${study.description}” from the session.`)
-    },
-    [registered],
-  )
+  const removeSeries = useCallback((series: SeriesInfo[], name: string) => {
+    const imageIds = new Set(series.flatMap((s) => s.imageIds))
+    releaseImages([...imageIds])
+    setRegistered((current) => current.filter((inst) => !imageIds.has(inst.imageIds[0])))
+    toast.success(`Removed “${name}” from the session.`)
+  }, [])
 
   const clearSession = useCallback(() => {
     session.current.abort()
@@ -172,7 +171,7 @@ export default function Workspace({ entry, onExit }: WorkspaceProps) {
       indexing={indexing}
       onOpen={openInViewer}
       onAddFiles={(files) => handleFiles(files, true)}
-      onRemoveStudy={removeStudy}
+      onRemoveSeries={removeSeries}
       onClearSession={clearSession}
     />
   )

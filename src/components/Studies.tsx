@@ -14,6 +14,7 @@ import {
   FilePen,
   Download,
   User,
+  X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -57,13 +58,18 @@ interface StudiesProps {
   /** Open these studies in the viewer, starting on one of their series. */
   onOpen: (studies: StudyInfo[], initialSeries: SeriesRef) => void
   onAddFiles: (files: File[]) => void
-  onRemoveStudy: (study: StudyInfo) => void
+  /** Remove series from the session; `name` is what the user removed: a series, study or patient. */
+  onRemoveSeries: (series: SeriesInfo[], name: string) => void
   onClearSession: () => void
 }
 
 const toFiles = (list: FileList | null): File[] => (list ? Array.from(list) : [])
 
 const isCopy = (study: StudyInfo) => !!copyKindOfStudy(study)
+
+const FILES_KEPT = 'Your files are not changed, and you can open them again.'
+const COPIES_LOST =
+  'Copies made in Kontrast exist only here, so download any you want to keep first.'
 
 const COLS =
   'grid-cols-[72px_minmax(0,1fr)_110px_72px_84px_84px_128px]'
@@ -73,7 +79,7 @@ export function Studies({
   indexing,
   onOpen,
   onAddFiles,
-  onRemoveStudy,
+  onRemoveSeries,
   onClearSession,
 }: StudiesProps) {
   const patients = useMemo(() => groupByPatient(studies), [studies])
@@ -92,11 +98,7 @@ export function Studies({
         studies.length === 0
           ? 'Indexing stops and nothing is kept.'
           : `${studies.length === 1 ? 'The study' : `All ${studies.length} studies`} will be removed from Kontrast.`
-      } Your files are not changed, and you can open them again.${
-        studies.some(isCopy)
-          ? ' Copies made in Kontrast exist only here, so download any you want to keep first.'
-          : ''
-      }`,
+      } ${FILES_KEPT}${studies.some(isCopy) ? ` ${COPIES_LOST}` : ''}`,
       confirmLabel: 'Clear all',
       onConfirm: onClearSession,
     })
@@ -126,15 +128,38 @@ export function Studies({
     }
   }
 
-  const requestRemove = (study: StudyInfo) =>
+  const requestRemoveSeries = (study: StudyInfo, series: SeriesInfo) =>
+    setConfirmation({
+      title: 'Remove this series?',
+      description: `${
+        isCopy(study)
+          ? `“${series.description}” is part of a copy made in Kontrast and exists only here. Download the study first if you want to keep it.`
+          : `“${series.description}” will be removed from Kontrast. ${FILES_KEPT}`
+      }${study.series.length === 1 ? ' It is the only series in its study, so the study goes too.' : ''}`,
+      confirmLabel: 'Remove',
+      onConfirm: () => onRemoveSeries([series], series.description),
+    })
+
+  const requestRemoveStudy = (study: StudyInfo) =>
     setConfirmation({
       title: 'Remove this study?',
       description: isCopy(study)
         ? `“${study.description}” is a copy made in Kontrast and exists only here. Download it first if you want to keep it.`
-        : `“${study.description}” will be removed from Kontrast. Your files are not changed, and you can open them again.`,
+        : `“${study.description}” will be removed from Kontrast. ${FILES_KEPT}`,
       confirmLabel: 'Remove',
-      onConfirm: () => onRemoveStudy(study),
+      onConfirm: () => onRemoveSeries(study.series, study.description),
     })
+
+  const requestRemovePatient = (patient: PatientInfo) =>
+    setConfirmation({
+      title: 'Remove this patient?',
+      description: `All ${patient.studies.length} studies of ${patient.name} will be removed from Kontrast. ${FILES_KEPT}${
+        patient.studies.some(isCopy) ? ` ${COPIES_LOST}` : ''
+      }`,
+      confirmLabel: 'Remove',
+      onConfirm: () => onRemoveSeries(patient.studies.flatMap((s) => s.series), patient.name),
+    })
+
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
 
@@ -222,6 +247,7 @@ export function Studies({
                 onOpenAll={() => openStudies(patient.studies)}
                 onAnonymize={() => setAnonymizing(patient.studies)}
                 onEditTags={() => setEditing(patient.studies)}
+                onRemove={() => requestRemovePatient(patient)}
               />
               <div className="overflow-x-auto">
                 <div className="min-w-[720px]">
@@ -254,7 +280,8 @@ export function Studies({
                       onEditTags={() => setEditing([study])}
                       copyKind={copyKindOfStudy(study)}
                       onDownload={isCopy(study) ? () => downloadStudy(study) : undefined}
-                      onRemove={() => requestRemove(study)}
+                      onRemove={() => requestRemoveStudy(study)}
+                      onRemoveSeries={(series) => requestRemoveSeries(study, series)}
                     />
                   ))}
                 </div>
@@ -340,11 +367,13 @@ function PatientHeader({
   onOpenAll,
   onAnonymize,
   onEditTags,
+  onRemove,
 }: {
   patient: PatientInfo
   onOpenAll: () => void
   onAnonymize: () => void
   onEditTags: () => void
+  onRemove: () => void
 }) {
   const count = patient.studies.length
   return (
@@ -380,6 +409,11 @@ function PatientHeader({
               <FilePen />
               Edit tags in all studies…
             </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+              <ListX />
+              Remove all studies from session
+            </DropdownMenuItem>
           </ActionsMenu>
           {/* Small screens have no series list to switch studies with. */}
           <button
@@ -409,6 +443,7 @@ function StudyRow({
   copyKind,
   onDownload,
   onRemove,
+  onRemoveSeries,
 }: {
   study: StudyInfo
   copyKind: CopyKind | undefined
@@ -422,6 +457,7 @@ function StudyRow({
   /** Only for copies Kontrast made, which exist nowhere else. */
   onDownload?: () => void
   onRemove: () => void
+  onRemoveSeries: (series: SeriesInfo) => void
 }) {
   return (
     <div className="border-b border-line last:border-b-0">
@@ -513,6 +549,7 @@ function StudyRow({
               key={series.seriesUID}
               series={series}
               onOpen={() => onOpenSeries(series.seriesUID)}
+              onRemove={() => onRemoveSeries(series)}
             />
           ))}
         </div>
@@ -524,25 +561,38 @@ function StudyRow({
 function SeriesCard({
   series,
   onOpen,
+  onRemove,
 }: {
   series: SeriesInfo
   onOpen: () => void
+  onRemove: () => void
 }) {
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="flex items-center gap-2.5 rounded-[10px] border border-line-strong bg-background p-2 text-left transition-colors hover:border-ring"
-    >
-      <SeriesThumbnail imageIds={series.imageIds} className="size-13" />
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-[13px] font-medium">
-          {series.description}
-        </span>
-        <span className="font-mono text-xs text-muted-foreground">
-          {series.modality} · {series.imageIds.length} img
-        </span>
-      </div>
-    </button>
+    <div className="flex items-center rounded-[10px] border border-line-strong bg-background transition-colors hover:border-ring">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] p-2 text-left"
+      >
+        <SeriesThumbnail imageIds={series.imageIds} className="size-13" />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate text-[13px] font-medium">
+            {series.description}
+          </span>
+          <span className="font-mono text-xs text-muted-foreground">
+            {series.modality} · {series.imageIds.length} img
+          </span>
+        </div>
+      </button>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove series ${series.description}`}
+        title="Remove from session"
+        className="mr-2 flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+      >
+        <X className="size-4" />
+      </button>
+    </div>
   )
 }
