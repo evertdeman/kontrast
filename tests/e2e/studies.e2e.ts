@@ -1,4 +1,4 @@
-import { SAMPLE_ZIP, longValuesFile, niftiFile, niftiGzFile, patientsZip, tempDir } from './data'
+import { SAMPLE_ZIP, largeCtZip, longValuesFile, niftiFile, niftiGzFile, patientsZip, tempDir } from './data'
 import {
   canvasHasContent,
   expect,
@@ -55,6 +55,14 @@ test.describe('with the sample open', () => {
     await expect(page.getByText('No studies loaded')).toBeVisible()
 
     await openFiles(page, [SAMPLE_ZIP])
+    await expect(openButtons(page)).toHaveCount(1)
+  })
+
+  test('a study removed while files are being added stays removed', async ({ page }) => {
+    await openFiles(page, [largeCtZip(tempDir(), 40)])
+    await studyAction(page, studyRow(page, 'Sample'), 'Remove from session')
+    await dialog(page).getByRole('button', { name: 'Remove' }).click()
+    await expect(studyRow(page, 'Big Zip')).toBeVisible({ timeout: 30_000 })
     await expect(openButtons(page)).toHaveCount(1)
   })
 
